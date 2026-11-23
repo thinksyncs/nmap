@@ -10,8 +10,6 @@ The experiment measures that label on loopback. Attacker deterrence is untested.
 The English walkthrough follows a request through the adapter, shows how to
 start the packaged Mac demo, and compares the detector results (1 min 9 sec).
 
-<video controls src="https://github.com/thinksyncs/nmap/raw/0cb329f437f17e66bec60430e5763ab27c088446/camouflage/media/basehttp-walkthrough.mp4"></video>
-
 <details>
 <summary>Play the captioned walkthrough here (silent)</summary>
 
@@ -19,7 +17,7 @@ start the packaged Mac demo, and compares the detector results (1 min 9 sec).
 
 </details>
 
-[Open the narrated MP4](camouflage/media/basehttp-walkthrough.mp4)
+[Download the MP4 with English narration](https://github.com/thinksyncs/nmap/raw/0cb329f437f17e66bec60430e5763ab27c088446/camouflage/media/basehttp-walkthrough.mp4)
 
 ## Try the Mac demo
 
