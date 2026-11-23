@@ -1,21 +1,66 @@
-# Honeypot camouflage development branch
+# Honeypot camouflage for an HTTP service
 
-This fork's development goal is to make **legitimate servers imitate honeypot
-behavior while retaining their application functions**. Nmap and the existing
-Lua/NSE detector work provide independent evaluation. A honeypot classification
-is a measurable intermediate result; attacker deterrence remains to be tested.
+This demo puts an adapter in front of a working HTTP application. Clients can
+still sign in, read and write data, and use ordinary HTTP OPTIONS. With the
+adapter active, an independent Nmap scan can identify the service as a honeypot.
+The experiment measures that label on loopback. Attacker deterrence is untested.
 
-Start with the [Lua server-side implementation](camouflage/README.md),
-the [project objective and work order](docs/honeypot-camouflage-roadmap.md),
-and the [Cloud development instructions](AGENTS.md). The
-[recovered HTTP baseline](review/honeypot-signals-v0.1.0/README.md) is retained
-as immutable historical evidence. The current development
-branch is `codex/cloud-netbus-dev`; its name reflects the earlier detector work.
+## Watch the demo
 
-The upstream Nmap project information and license references follow.
+The English walkthrough follows a request through the adapter, shows how to
+start the packaged Mac demo, and compares the detector results (1 min 9 sec).
 
-Nmap [![Build Status](https://github.com/nmap/nmap/actions/workflows/build.yml/badge.svg)](https://github.com/nmap/nmap/actions/workflows/build.yml)
-====
+<video controls src="https://github.com/thinksyncs/nmap/raw/0cb329f437f17e66bec60430e5763ab27c088446/camouflage/media/basehttp-walkthrough.mp4"></video>
+
+<details>
+<summary>Play the captioned walkthrough here (silent)</summary>
+
+![Animated English walkthrough of installation, HTTP forwarding and detector results](camouflage/media/basehttp-walkthrough.gif)
+
+</details>
+
+[Open the narrated MP4](camouflage/media/basehttp-walkthrough.mp4)
+
+## Try the Mac demo
+
+You need Python 3.9 or later and Xcode Command Line Tools.
+Download both **install.sh** and **basehttp-demo.zip** from the
+[Mac demo folder](camouflage/macos/) to Downloads. Keep the ZIP intact.
+
+```sh
+cd ~/Downloads && bash ./install.sh
+```
+
+The installer checks the ZIP, builds Lua locally, and prints two commands.
+Run **Terminal 1** to start the application, then **Terminal 2** in another
+terminal to start the adapter. In a third terminal, check the application:
+
+```sh
+curl --noproxy '*' -i http://127.0.0.1:8081/health
+```
+
+Expect `200 OK`, `Server: BaseHTTP`, and a body of `ok`. Press Ctrl+C in the
+two server terminals to stop the demo.
+
+## What the detector measured
+
+With the packaged BaseHTTP app and its product-only banner, the detector
+reported `Dionaea Honeypot httpd` only when camouflage was active. Direct,
+pass-through, and restored connections received no honeypot label. With the
+full-version banner, the detector identified `BaseHTTPServer` in all four cases.
+
+The Mac ZIP includes the product-only presentation. The branch's original
+[implementation guide](camouflage/README.md) and [recorded experiment](review/codex-cloud/http-camouflage-20261122/README.md)
+describe the earlier full-version control. For development, see the
+[Cloud workflow](AGENTS.md) and [project roadmap](docs/honeypot-camouflage-roadmap.md).
+The [recovered HTTP baseline](review/honeypot-signals-v0.1.0/README.md) preserves
+the original experiment. The development branch name, `codex/cloud-netbus-dev`,
+comes from earlier detector work.
+
+<details>
+<summary>Upstream Nmap downloads, documentation and licensing</summary>
+
+### Nmap [![Build Status](https://github.com/nmap/nmap/actions/workflows/build.yml/badge.svg)](https://github.com/nmap/nmap/actions/workflows/build.yml)
 
 Nmap is released under a custom license, which is based on (but not compatible
 with) GPLv2. The Nmap license allows free usage by end users, and we also offer
@@ -33,8 +78,7 @@ Full documentation is also available
 Questions and suggestions may be sent to
 [the Nmap-dev mailing list](https://nmap.org/mailman/listinfo/dev).
 
-Installing
-----------
+### Installing upstream Nmap
 Ideally, you should be able to just type:
 
     ./configure
@@ -44,16 +88,16 @@ Ideally, you should be able to just type:
 For far more in-depth compilation, installation, and removal notes, read the
 [Nmap Install Guide](https://nmap.org/book/install.html) on Nmap.org.
 
-Using Nmap
-----------
+### Using Nmap
 Nmap has a lot of features, but getting started is as easy as running `nmap
 scanme.nmap.org`. Running `nmap` without any parameters will give a helpful
 list of the most common options, which are discussed in depth in [the man
 page](https://nmap.org/book/man.html). Users who prefer a graphical interface
 can use the included [Zenmap front-end](https://nmap.org/zenmap/).
 
-Contributing
-------------
+### Contributing to Nmap
 Information about filing bug reports and contributing to the Nmap project can
 be found in the [HACKING](HACKING) and [CONTRIBUTING.md](CONTRIBUTING.md)
 files.
+
+</details>
