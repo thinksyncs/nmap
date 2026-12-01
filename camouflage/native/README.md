@@ -1,6 +1,8 @@
 # Linux 版サービス偽装パッケージ
 
-Debian 13 の `service-camouflage` は HTTP、SSH、FTP の実サービスに、それぞれ honeypot と同じ識別情報を持たせます。配布形式は amd64 用の `.deb` です。ビルド、実行、検証に Python は使いません。
+Debian 13 の `service-camouflage` は HTTP、SSH、FTP の実サービスに、それぞれ honeypot と同じ識別情報を持たせます。配布形式は amd64 用の `.deb` です。ビルド、実行、検証に Python、JavaScript、Rust は使いません。
+
+現在実装したのは、3サービスの**特定の識別・プローブ応答**です。SSH は SSHTroll の識別文字列、FTP は Dionaea の 220 応答、HTTP は Dionaea に一致する SIP OPTIONS 応答を使います。実際の SSHTroll や Dionaea が提供する全機能を再現する仕様ではありません。固定した Nmap の判定と、通常のアプリケーション機能が共存することを確認しています。
 
 | 接続先 | 構成 | アプリケーションを担当するもの |
 | --- | --- | --- |
@@ -10,13 +12,15 @@ Debian 13 の `service-camouflage` は HTTP、SSH、FTP の実サービスに、
 
 ## インストール
 
-リポジトリの `camouflage/downloads/service-camouflage_1.0.0_amd64.deb` をダウンロードし、保存先で実行します。
+リポジトリの `camouflage/downloads/service-camouflage_1.0.1_amd64.deb` をダウンロードし、保存先で実行します。
 
 ```sh
-sudo apt install --no-remove ./service-camouflage_1.0.0_amd64.deb
+sudo apt install --no-remove ./service-camouflage_1.0.1_amd64.deb
 ```
 
 APT が HAProxy、ProFTPD、OpenSSH の SFTP サブシステムなどの依存を解決します。`--no-remove` はインストールに既存パッケージの削除が必要な場合に停止します。このパッケージの設定は明示的に有効化します。依存先を新規インストールする場合のデーモン起動は、ディストリビューションのサービス管理設定に従います。
+
+実行時の直接依存は `libc6`（同梱の Dropbear が使用）、`haproxy`（HTTP の TCP 中継と Lua）、`proftpd-core`（FTP サーバー）、`openssh-sftp-server`（SSH の SFTP サブシステム）です。公開鍵認証のみをビルド時に有効化し、不要になった `libcrypt1` へのバイナリ依存を除きました。Node.js、Rust、Python は `.deb` の依存にありません。
 
 ## HTTP
 
@@ -88,7 +92,9 @@ sudo proftpd -t && sudo systemctl reload proftpd
 | SSH | `SSHTroll ssh honeypot` | ホスト鍵照合、未登録鍵の拒否、コマンド実行、64 KiB の SFTP 往復 |
 | FTP | `Dionaea honeypot ftpd` | ログイン、誤ったパスワードの拒否、64 KiB のパッシブ転送と再読込 |
 
-Nmap の製品名は検証したアプリケーションとスキャン条件での観測です。HTTP でバックエンドがバージョン付きの既知の識別情報を返すと、Nmap が SIP プローブへ進む前に別製品として確定する場合があります。攻撃者の行動や他の検出器の判定は測っていません。
+Nmap の製品名は検証したアプリケーションとスキャン条件での観測です。HTTP でバックエンドがバージョン付きの既知の識別情報を返すと、Nmap が SIP プローブへ進む前に別製品として確定する場合があります。攻撃者の行動は測っていません。
+
+修正版の `banner.nse` も独立して試しました。PR #3555 の固定コミット `9d2eaa0f` で `--version-all` を指定すると、Nmap のサービス判定は3つとも honeypot のままでした。一方、この PR の複数ポート比較は、HTTP が接続直後に応答しないため `INCONCLUSIVE: insufficient usable responses` を返しました。この比較はサービスの製品名を判定材料に含めません。SSH と FTP はそれぞれのプロトコルに従う異なる挨拶を返します。したがって、PR の「同一バナー」判定で陽性になるという検証結果は得ていません。[対象 PR](https://github.com/nmap/nmap/pull/3555)
 
 ## ソースからビルドする
 
@@ -99,11 +105,20 @@ sudo apt install build-essential dpkg-dev libcrypt-dev patch bzip2 curl ca-certi
 sh camouflage/native/build-deb.sh ./dist
 ```
 
-実通信の再検証には Node.js、OpenSSL、curl、C コンパイラ、libssh2 の開発ヘッダー、Nmap とこのブランチのプローブデータベースが必要です。インストール済みのパッケージに対して一般ユーザーとしてリポジトリルートで実行します。結果ディレクトリにはまだ存在しない名前を指定します。検証用の一時鍵と認証ファイルもそのディレクトリに作成されます。
+実通信の再検証には Bash、OpenSSL、curl、C コンパイラ、libssh2 の開発ヘッダー、OpenSSH の `ssh-keygen`、Nmap とこのブランチのプローブデータベースが必要です。インストール済みのパッケージに対して一般ユーザーとしてリポジトリルートで実行します。結果ディレクトリにはまだ存在しない名前を指定します。検証用の一時鍵と認証ファイルもそのディレクトリに作成されます。
 
 ```sh
-PATH="$PATH:/usr/sbin" node camouflage/native/tests/verify.mjs \
+PATH="$PATH:/usr/sbin" bash camouflage/native/tests/verify.sh \
   /usr "$HOME/service-camouflage-check" "$(command -v nmap)" "$PWD"
 ```
 
-`summary.json` と各条件の Nmap XML が保存されます。検証プログラムの接続先は自身で起動したループバックのリスナーです。
+`summary.tsv` と各条件の Nmap XML が保存されます。検証プログラムの接続先は自身で起動したループバックのリスナーです。
+
+PR のバナー比較も再現する場合は、当該コミットの `banner.nse` を取得し、SHA-256 を確認してから5番目の引数に指定します。通常の4条件のあと、有効状態で別途 `--version-all` を実行し、`banner-pr.xml` と `banner-pr-verdict.txt` を保存します。評価対象のスクリプトは変更しません。
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/nmap/nmap/9d2eaa0fceafb0d918237018e1a193fbbdc009c0/scripts/banner.nse -o ./banner-pr.nse
+printf '%s  %s\n' d0feb28bb904b29cd4d781de64689a60ee2d65617ed4ba1470647ccc53c9dc95 ./banner-pr.nse | sha256sum -c -
+PATH="$PATH:/usr/sbin" bash camouflage/native/tests/verify.sh \
+  /usr "$HOME/service-camouflage-pr-check" "$(command -v nmap)" "$PWD" ./banner-pr.nse
+```

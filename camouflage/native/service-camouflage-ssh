@@ -28,7 +28,7 @@ case "${1:-}" in
         [ -r "$identity/hostkey" ] && [ -s "$identity/authorized_keys" ] || { echo 'Initialize the dedicated keys first.' >&2; exit 1; }
         mode=$1
         case "$mode" in socket-*) [ "$#" -eq 1 ] || exit 2 ;; esac
-        set -- -E -s -w -j -k -m -r "$identity/hostkey" -D "$identity"
+        set -- -E -w -j -k -m -r "$identity/hostkey" -D "$identity"
         case "$mode" in
             socket-*) set -- "$@" -i ;;
             *) set -- "$@" -F -P "$identity/server.pid" -p "$bind" ;;

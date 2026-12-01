@@ -1,16 +1,21 @@
 # Honeypot camouflage for HTTP, SSH and FTP
 
-The native Linux package presents three working services as honeypots. HAProxy forwards HTTP to your application, a key-authenticated Dropbear endpoint runs commands and SFTP for its Unix account, and a ProFTPD configuration changes the FTP greeting. The package uses standard Linux tools, C and Lua.
+The native Linux package gives three working services identification signals
+that a fixed Nmap scan classifies as honeypots. HAProxy forwards HTTP to your
+application, a key-authenticated Dropbear endpoint runs commands and SFTP for
+its Unix account, and a ProFTPD configuration changes the FTP greeting. The
+package uses shell, C and Lua. Its runtime has no Python, JavaScript or Rust
+dependency. [Supported signals and limits](camouflage/native/README.md).
 
 ## Install the native Linux package
 
 Download the Debian 13 amd64 package and run this in the download directory.
 
 ```sh
-sudo apt install --no-remove ./service-camouflage_1.0.0_amd64.deb
+sudo apt install --no-remove ./service-camouflage_1.0.1_amd64.deb
 ```
 
-Enable each profile on the intended listener. The SSH endpoint has its own keys and account policy. The guide covers activation, switching back, and the four-condition loopback comparison. [Download the Debian package](camouflage/downloads/service-camouflage_1.0.0_amd64.deb) · [構成・設定・検証手順（日本語）](camouflage/native/README.md).
+Enable each profile on the intended listener. The SSH endpoint has its own keys and account policy. The guide covers activation, switching back, and the four-condition loopback comparison. [Download the Debian package](camouflage/downloads/service-camouflage_1.0.1_amd64.deb) · [構成・設定・検証手順（日本語）](camouflage/native/README.md).
 
 On the same three loopback ports, Nmap reported `Dionaea Honeypot httpd`,
 `SSHTroll ssh honeypot` and `Dionaea honeypot ftpd` with all profiles active.
