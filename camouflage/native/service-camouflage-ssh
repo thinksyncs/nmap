@@ -1,0 +1,40 @@
+#!/bin/sh
+set -eu
+prefix=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+lib="$prefix/lib/service-camouflage"
+identity=${SERVICE_CAMOUFLAGE_KEYS:-"${HOME:?}/.config/service-camouflage"}
+case "$identity" in /*) ;; *) identity="$PWD/$identity" ;; esac
+if [ "$(id -u)" = 0 ]; then
+    echo 'Run as the Unix account that will accept SSH logins.' >&2
+    exit 1
+fi
+case "${1:-}" in
+    init)
+        [ "$#" -eq 2 ] && [ -s "$2" ] || { echo 'Usage: service-camouflage-ssh init CLIENT_PUBLIC_KEY' >&2; exit 2; }
+        awk 'NF && !/^#/ { if ($1 !~ /^(ssh-|ecdsa-|sk-)/ || $2 !~ /^[A-Za-z0-9+\/=]+$/) exit 1; keys++ }
+             END { if (!keys) exit 1 }' "$2" || { echo 'Supply an OpenSSH-format public key file.' >&2; exit 2; }
+        umask 077
+        mkdir -p "$(dirname "$identity")"
+        mkdir "$identity" || { echo "Choose the existing keys in $identity or move them before initialization." >&2; exit 1; }
+        if ! (cp -- "$2" "$identity/authorized_keys" && "$lib/dropbearkey" -t ed25519 -f "$identity/hostkey"); then
+            rm -f -- "$identity/hostkey" "$identity/authorized_keys"
+            rmdir -- "$identity"
+            exit 1
+        fi
+        ;;
+    normal|active|socket-normal|socket-active)
+        [ "$#" -le 2 ] || exit 2
+        bind=${2:-127.0.0.1:2222}
+        [ -r "$identity/hostkey" ] && [ -s "$identity/authorized_keys" ] || { echo 'Initialize the dedicated keys first.' >&2; exit 1; }
+        mode=$1
+        case "$mode" in socket-*) [ "$#" -eq 1 ] || exit 2 ;; esac
+        set -- -E -s -w -j -k -m -r "$identity/hostkey" -D "$identity"
+        case "$mode" in
+            socket-*) set -- "$@" -i ;;
+            *) set -- "$@" -F -P "$identity/server.pid" -p "$bind" ;;
+        esac
+        case "$mode" in active|socket-active) set -- "$@" -Z ;; esac
+        exec "$lib/dropbear" "$@"
+        ;;
+    *) echo 'Usage: service-camouflage-ssh init CLIENT_PUBLIC_KEY | {active|normal} [ADDRESS:PORT] | {socket-active|socket-normal}' >&2; exit 2 ;;
+esac

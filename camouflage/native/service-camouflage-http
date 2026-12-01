@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+case "${1:-}" in normal|active) ;; *) echo 'Usage: service-camouflage-http {active|normal} LISTEN_ADDRESS:PORT BACKEND_ADDRESS:PORT' >&2; exit 2 ;; esac
+[ "$#" -eq 3 ] || exit 2
+[ "$2" != "$3" ] || { echo 'Use separate frontend and backend sockets.' >&2; exit 2; }
+prefix=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+CAMOUFLAGE_SHARE="$prefix/share/service-camouflage"
+CAMOUFLAGE_MODE=$1
+HTTP_LISTEN=$2
+HTTP_BACKEND=$3
+export CAMOUFLAGE_MODE HTTP_LISTEN HTTP_BACKEND CAMOUFLAGE_SHARE
+PATH="$PATH:/usr/sbin"
+exec haproxy -db -f "$CAMOUFLAGE_SHARE/haproxy.cfg"

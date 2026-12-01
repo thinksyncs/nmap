@@ -1,4 +1,23 @@
-# Honeypot camouflage for HTTP and SSH services
+# Honeypot camouflage for HTTP, SSH and FTP
+
+The native Linux package presents three working services as honeypots. HAProxy forwards HTTP to your application, a key-authenticated Dropbear endpoint runs commands and SFTP for its Unix account, and a ProFTPD configuration changes the FTP greeting. The package uses standard Linux tools, C and Lua.
+
+## Install the native Linux package
+
+Download the Debian 13 amd64 package and run this in the download directory.
+
+```sh
+sudo apt install --no-remove ./service-camouflage_1.0.0_amd64.deb
+```
+
+Enable each profile on the intended listener. The SSH endpoint has its own keys and account policy. The guide covers activation, switching back, and the four-condition loopback comparison. [Download the Debian package](camouflage/downloads/service-camouflage_1.0.0_amd64.deb) · [構成・設定・検証手順（日本語）](camouflage/native/README.md).
+
+On the same three loopback ports, Nmap reported `Dionaea Honeypot httpd`,
+`SSHTroll ssh honeypot` and `Dionaea honeypot ftpd` with all profiles active.
+Authenticated HTTP reads and writes, SSH commands and SFTP, and FTP transfers
+passed before and after each scan.
+
+## Earlier HTTP and SSH reference demos
 
 The HTTP demo puts an adapter in front of a working HTTP application. Clients can
 still sign in, read and write data, and use ordinary HTTP OPTIONS. With the
@@ -9,7 +28,7 @@ The SSH demo runs a key-authenticated service. In active mode, Nmap identifies
 it as `SSHTroll ssh honeypot` while clients can still run `status` and transfer
 a file over SFTP. [Run the SSH demo and reproduce the four scans](camouflage/SSH.md).
 
-## Watch the demo
+## Watch the earlier HTTP walkthrough
 
 The English walkthrough follows a request through the adapter, shows how to
 start the packaged Mac demo, and compares the detector results (1 min 9 sec).
@@ -23,7 +42,7 @@ start the packaged Mac demo, and compares the detector results (1 min 9 sec).
 
 [Download the MP4 with English narration](https://github.com/thinksyncs/nmap/raw/0cb329f437f17e66bec60430e5763ab27c088446/camouflage/media/basehttp-walkthrough.mp4)
 
-## Install on Linux
+## Install the earlier Python demo on Linux
 
 The bundle includes the HTTP adapter, Lua source, and an optional SSH/SFTP
 service. Use Python 3.9+ for HTTP, or Python 3.10+ with `venv` for SSH.
@@ -37,7 +56,7 @@ Run the following in a download directory as your regular user. Pick a new
 installation directory. The installer checks the ZIP checksum and builds Lua.
 
 ```sh
-release=https://raw.githubusercontent.com/thinksyncs/nmap/codex/cloud-netbus-dev/camouflage/downloads
+release=https://raw.githubusercontent.com/thinksyncs/nmap/master/camouflage/downloads
 curl -fLO "$release/install.sh" && curl -fLO "$release/basehttp-demo.zip" &&
   bash ./install.sh --with-ssh "$HOME/honeypot-demo"
 ```
@@ -75,14 +94,13 @@ reported `Dionaea Honeypot httpd` only when camouflage was active. Direct,
 pass-through, and restored connections received no honeypot label. With the
 full-version banner, the detector identified `BaseHTTPServer` in all four cases.
 
-The Linux and Mac bundles include the product-only presentation. The
+The earlier Linux and Mac bundles include the product-only presentation. The
 [implementation guide](camouflage/README.md) covers both presentations. The
 [recorded experiment](review/codex-cloud/http-camouflage-20261122/README.md)
 documents the earlier full-version control. For development, see the
-[Cloud workflow](AGENTS.md) and [project roadmap](docs/honeypot-camouflage-roadmap.md).
+[project roadmap](docs/honeypot-camouflage-roadmap.md).
 The [recovered HTTP baseline](review/honeypot-signals-v0.1.0/README.md) preserves
-the original experiment. The development branch name, `codex/cloud-netbus-dev`,
-comes from earlier detector work.
+the original experiment.
 
 <details>
 <summary>Upstream Nmap downloads, documentation and licensing</summary>

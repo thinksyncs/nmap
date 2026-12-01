@@ -152,7 +152,7 @@ the SSH profile active it reported `SSHTroll ssh honeypot`. The client ran
 `status` and verified the file before and after each scan.
 [Run the SSH comparison](../camouflage/SSH.md).
 
-An FTP profile with authentication and a real file transfer remains future work.
+The native Debian package adds an FTP profile on a real ProFTPD listener. The loopback comparison checks credential rejection, passive upload and download, and stored bytes across mode changes for the same account. [Native HTTP, SSH and FTP package](../camouflage/native/README.md).
 
 ### 4. Evaluate robustness and deterrence separately
 

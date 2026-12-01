@@ -1,0 +1,11 @@
+[Unit]
+Description=SSH session with an optional honeypot identification
+
+[Service]
+# Set this to the Unix user whose dedicated keys were initialized.
+User=example
+ExecStart=/usr/bin/service-camouflage-ssh socket-active
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+NoNewPrivileges=yes
