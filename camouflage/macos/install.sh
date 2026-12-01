@@ -1,21 +1,27 @@
 #!/usr/bin/env bash
-# Install the loopback BaseHTTP demo from its matching source archive.
+# Install the loopback demos from their matching source archive.
 set -euo pipefail
 
 usage() {
-    echo 'Usage: bash install.sh [new-install-directory]'
+    echo 'Usage: bash install.sh [--with-ssh] [new-install-directory]'
     echo 'Default: ~/basehttp-demo'
+    echo 'The optional SSH demo requires Python 3.10+ and downloads Python packages.'
 }
 if [[ ${1:-} == -h || ${1:-} == --help ]]; then
     usage
     exit 0
 fi
-if (( $# > 1 )); then
+with_ssh=false
+if [[ ${1:-} == --with-ssh ]]; then
+    with_ssh=true
+    shift
+fi
+if (( $# > 1 )) || [[ ${1:-} == -* ]]; then
     usage >&2
     exit 2
 fi
 
-expected=2cf04f905345a84cceb93d0cb7cbeed71f06b1ce97cfbba36fdb1f583885482a
+expected=e9279d92f872e686f91344671719bd53c4d23d1e3566b70be797d38845607470
 url=https://raw.githubusercontent.com/thinksyncs/nmap/codex/cloud-netbus-dev/camouflage/macos/basehttp-demo.zip
 archive_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 target=${1:-"$HOME/basehttp-demo"}
@@ -28,6 +34,9 @@ case "$target" in
     *) target="$PWD/$target" ;;
 esac
 python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3,9) else "Python 3.9+ is required")'
+if [[ "$with_ssh" == true ]]; then
+    python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3,10) else "The SSH demo requires Python 3.10+")'
+fi
 parent=$(dirname "$target")
 mkdir -p "$parent"
 stage=$(mktemp -d "$parent/.basehttp-install.XXXXXXXX")
@@ -48,7 +57,24 @@ unzip -q "$archive" -d "$stage"
 demo="$stage/basehttp-demo"
 make -C "$demo/liblua" posix
 "$demo/liblua/lua" -E "$demo/camouflage/tests/test_profile.lua"
-# rename on the same filesystem, without nesting into an existing installation
+# Create the venv at its permanent path so its launchers survive installation.
+if [[ "$with_ssh" == true ]]; then
+    (umask 077; mkdir -- "$target")
+    cleanup_ssh_install() {
+        rm -rf -- "$target/.ssh-venv" "$stage"
+        rmdir -- "$target" 2>/dev/null || true
+    }
+    trap cleanup_ssh_install EXIT
+    python3 -m venv "$target/.ssh-venv"
+    "$target/.ssh-venv/bin/python" -m pip --disable-pip-version-check install \
+        -r "$demo/camouflage/requirements-ssh.txt"
+    "$target/.ssh-venv/bin/python" -B "$demo/camouflage/ssh_service.py" --help >/dev/null
+    # Publish with the rest of the staged archive once the new venv works.
+    mv -- "$target/.ssh-venv" "$demo/.ssh-venv"
+    rmdir -- "$target"
+    trap 'rm -rf -- "$stage"' EXIT
+fi
+# Rename on the same filesystem, without nesting into an existing installation.
 python3 - "$demo" "$target" <<'PY'
 import os
 import sys
@@ -62,3 +88,6 @@ printf '\nInstalled in %s\n' "$target"
 printf 'Terminal 1: cd %q && python3 camouflage/reference_app.py --port 18081 --presentation basehttp\n' "$target"
 printf 'Terminal 2: cd %q && python3 camouflage/adapter.py --listen-port 8081 --backend-port 18081 --mode dionaea-sip --lua "$PWD/liblua/lua"\n' "$target"
 printf 'Health check: curl --noproxy "*" -i http://127.0.0.1:8081/health\n'
+if [[ "$with_ssh" == true ]]; then
+    printf 'SSH demo: see %s/README-ja.md for dedicated keys and startup.\n' "$target"
+fi

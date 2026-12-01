@@ -10,6 +10,9 @@ the existing Nmap service-probe database without editing it or adding a custom
 NSE fingerprint. This is a plaintext, IPv4 loopback implementation for developing
 and measuring the technique. Attacker deterrence is a separate, untested claim.
 
+For the key-authenticated SSH application, SFTP transfer and same-port scan
+comparison, see the [SSH guide](SSH.md).
+
 ## Files
 
 | File | Responsibility |
@@ -33,7 +36,7 @@ bash tools/codex-cloud/setup.sh
 Start the application in one terminal:
 
 ```sh
-python3 camouflage/reference_app.py --port 18081 --presentation generic
+python3 camouflage/reference_app.py --port 18081 --presentation basehttp
 ```
 
 Start the adapter in another terminal:
@@ -141,15 +144,21 @@ database, full script index, scan settings, and application presentation stay
 fixed within each group. Session tokens and Date values are the only normalized
 response fields; their presence and cookie attributes remain part of comparison.
 
-The experiment has two presentation groups:
+The application sets its HTTP banner once at startup. The adapter forwards it
+unchanged. Each presentation is tested with all four conditions above.
 
-- `generic` omits the Server banner and retains Date in both OFF and ON conditions. This tests
-  whether the narrow SIP profile can induce a Dionaea label while preserving
-  the working application.
-- `basehttp` exposes the actual Python standard-library Server header. Its
-  expected early GetRequest hard match is a **negative efficacy control**: a
-  later forced SIP request must not be used to claim that ordinary Nmap
-  camouflage succeeded.
+| `--presentation` | HTTP `Server` header | Purpose |
+| --- | --- | --- |
+| `generic` (default) | Absent | Original reference application. |
+| `basehttp` | `BaseHTTP` | Identifies the HTTP implementation and omits software versions on all routes. |
+| `basehttp-versioned` | Standard library default, including BaseHTTP and Python versions | Reproduces the original BaseHTTP negative control. |
+
+All three use the same request handler and retain the HTTP `Date` header.
+The harness checks the actual banner on successful and error responses in each
+condition. In `summary.json`, `basehttp_camouflage` reports whether the
+product-only configuration receives the Dionaea label with the adapter active.
+`recognized_basehttp_camouflage` records the early BaseHTTP identification
+expected with the full-version control.
 
 The application checks cover authentication and refusal, state mutation and
 retention across scanning, session revocation, normal OPTIONS/CORS, error bodies,
@@ -165,8 +174,8 @@ replacement is performed by this adapter.
 
 See the [2026-11-22 measured record](../review/codex-cloud/http-camouflage-20261122/README.md)
 and the [project roadmap](../docs/honeypot-camouflage-roadmap.md) for actual
-outcomes and subsequent work. A successful overall harness result includes the
-expected BaseHTTP efficacy failure; the report records it separately.
+outcomes and subsequent work. The historical record used the name `basehttp`
+for the full-version control, now available as `basehttp-versioned`.
 
 ## License
 

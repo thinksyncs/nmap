@@ -38,9 +38,9 @@ python3 tools/codex-cloud/test_http_camouflage.py
 ```
 
 The test compares direct, pass-through, active, and restored conditions on the
-same loopback port, for both a generic application and a recognizable BaseHTTP
-frontend. The expected early hard match in the latter is an ineffective
-camouflage result, even when the overall test passes. Inspect the efficacy and
+same loopback port for generic, product-only BaseHTTP, and full-version BaseHTTP
+presentations. The original full-version banner still yields an early hard
+match and counts as ineffective camouflage. Inspect the efficacy and
 HTTP compatibility fields separately. A forced SIP wire check must not replace
 the ordinary service-scan outcome.
 

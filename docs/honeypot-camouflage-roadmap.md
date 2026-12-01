@@ -142,8 +142,17 @@ unreported second intervention. Test HTTP/1.1 and other frontend support
 explicitly before claiming compatibility. Adopt this profile only on measured
 classification and application results.
 
-FTP and SSH profiles follow later, with real transfers and authentication.
-Greeting-only fixtures cannot establish those legitimate-service properties.
+### SSH reference application
+
+In the 2026-11-30 loopback experiment, the same AsyncSSH application reused
+one port and host key across four runs. It accepted authenticated sessions
+and retained the SFTP file across restarts. The fixed Nmap detector
+reported `AsyncSSH sshd` in the direct, pass-through and restored runs. With
+the SSH profile active it reported `SSHTroll ssh honeypot`. The client ran
+`status` and verified the file before and after each scan.
+[Run the SSH comparison](../camouflage/SSH.md).
+
+An FTP profile with authentication and a real file transfer remains future work.
 
 ### 4. Evaluate robustness and deterrence separately
 

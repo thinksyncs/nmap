@@ -157,7 +157,7 @@ def application_checks(profile):
     return records
 
 
-def parse_scan(xml_path, stdout, stderr, returncode):
+def parse_scan(xml_path, stdout, stderr, returncode, *, expected_port=PORT):
     require(returncode == 0, f"Nmap exited with status {returncode}")
     document = ET.parse(xml_path).getroot()
     require(document.tag == "nmaprun", "Unexpected XML document")
@@ -171,11 +171,11 @@ def parse_scan(xml_path, stdout, stderr, returncode):
     require(any(address.get("addr") == "127.0.0.1" for address in host.findall("address")),
             "Wrong target in XML")
     ports = host.findall("ports/port")
-    require(len(ports) == 1 and ports[0].get("portid") == str(PORT)
+    require(len(ports) == 1 and ports[0].get("portid") == str(expected_port)
             and ports[0].get("protocol") == "tcp", "Wrong port inventory")
     port = ports[0]
     require(port.find("state") is not None and port.find("state").get("state") == "open",
-            "HTTP port was not open")
+            "Expected TCP port was not open")
     service = port.find("service")
     require(service is not None and service.get("method") in ("probed", "table"),
             "Missing service result")

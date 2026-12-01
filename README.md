@@ -1,9 +1,13 @@
-# Honeypot camouflage for an HTTP service
+# Honeypot camouflage for HTTP and SSH services
 
-This demo puts an adapter in front of a working HTTP application. Clients can
+The HTTP demo puts an adapter in front of a working HTTP application. Clients can
 still sign in, read and write data, and use ordinary HTTP OPTIONS. With the
 adapter active, an independent Nmap scan can identify the service as a honeypot.
 The experiment measures that label on loopback. Attacker deterrence is untested.
+
+The SSH demo runs a key-authenticated service. In active mode, Nmap identifies
+it as `SSHTroll ssh honeypot` while clients can still run `status` and transfer
+a file over SFTP. [Run the SSH demo and reproduce the four scans](camouflage/SSH.md).
 
 ## Watch the demo
 
@@ -19,7 +23,31 @@ start the packaged Mac demo, and compares the detector results (1 min 9 sec).
 
 [Download the MP4 with English narration](https://github.com/thinksyncs/nmap/raw/0cb329f437f17e66bec60430e5763ab27c088446/camouflage/media/basehttp-walkthrough.mp4)
 
-## Try the Mac demo
+## Install on Linux
+
+The bundle includes the HTTP adapter, Lua source, and an optional SSH/SFTP
+service. Use Python 3.9+ for HTTP, or Python 3.10+ with `venv` for SSH.
+On Debian or Ubuntu, install the build tools and utilities once:
+
+```sh
+sudo apt install build-essential unzip curl python3 python3-venv
+```
+
+Run the following in a download directory as your regular user. Pick a new
+installation directory. The installer checks the ZIP checksum and builds Lua.
+
+```sh
+release=https://raw.githubusercontent.com/thinksyncs/nmap/codex/cloud-netbus-dev/camouflage/downloads
+curl -fLO "$release/install.sh" && curl -fLO "$release/basehttp-demo.zip" &&
+  bash ./install.sh --with-ssh "$HOME/honeypot-demo"
+```
+
+Omit `--with-ssh` for an offline HTTP install after downloading both files.
+The installer prints the HTTP startup commands. For SSH, follow the key
+generation, startup and login example in the installed `README-ja.md`.
+[ダウンロードと日本語の起動手順](camouflage/downloads/README-ja.md) · [SSH guide](camouflage/SSH.md).
+
+## Try the HTTP demo on Mac
 
 You need Python 3.9 or later and Xcode Command Line Tools.
 Download both **install.sh** and **basehttp-demo.zip** from the
@@ -40,16 +68,17 @@ curl --noproxy '*' -i http://127.0.0.1:8081/health
 Expect `200 OK`, `Server: BaseHTTP`, and a body of `ok`. Press Ctrl+C in the
 two server terminals to stop the demo.
 
-## What the detector measured
+## HTTP scan results
 
 With the packaged BaseHTTP app and its product-only banner, the detector
 reported `Dionaea Honeypot httpd` only when camouflage was active. Direct,
 pass-through, and restored connections received no honeypot label. With the
 full-version banner, the detector identified `BaseHTTPServer` in all four cases.
 
-The Mac ZIP includes the product-only presentation. The branch's original
-[implementation guide](camouflage/README.md) and [recorded experiment](review/codex-cloud/http-camouflage-20261122/README.md)
-describe the earlier full-version control. For development, see the
+The Linux and Mac bundles include the product-only presentation. The
+[implementation guide](camouflage/README.md) covers both presentations. The
+[recorded experiment](review/codex-cloud/http-camouflage-20261122/README.md)
+documents the earlier full-version control. For development, see the
 [Cloud workflow](AGENTS.md) and [project roadmap](docs/honeypot-camouflage-roadmap.md).
 The [recovered HTTP baseline](review/honeypot-signals-v0.1.0/README.md) preserves
 the original experiment. The development branch name, `codex/cloud-netbus-dev`,

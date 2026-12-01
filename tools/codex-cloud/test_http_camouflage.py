@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 import hashlib
 import http.client
 from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler
 import json
 import os
 from pathlib import Path
@@ -42,6 +43,11 @@ SIP = (b"OPTIONS sip:nm SIP/2.0\r\nVia: SIP/2.0/TCP nm;branch=foo\r\n"
 SIGNAL = (b"HTTP/1.0 200 OK\r\nAllow: OPTIONS, GET, HEAD, POST\r\n"
           b"Content-Length: 0\r\nConnection: close\r\n\r\n")
 STATE = {"message": "retained-日本語", "items": [1, 2, 3]}
+EXPECTED_SERVER_HEADERS = {
+    "generic": [],
+    "basehttp": ["BaseHTTP"],
+    "basehttp-versioned": [f"{BaseHTTPRequestHandler.server_version} {BaseHTTPRequestHandler.sys_version}"],
+}
 SOURCE_FILES = [
     "camouflage/adapter.py", "camouflage/reference_app.py",
     "camouflage/lua/dionaea_sip.lua", "camouflage/lua/decide.lua",
@@ -154,7 +160,7 @@ def parse_raw_responses(data):
     return responses
 
 
-def application_checks(directory, phase, initial_value):
+def application_checks(directory, phase, initial_value, presentation):
     output = directory / phase
     output.mkdir()
     records = []
@@ -185,6 +191,9 @@ def application_checks(directory, phase, initial_value):
             require(response.status == status, f"{name}: expected {status}, got {response.status}")
             require(sum(key.lower() == "date" for key, _ in response_headers) == 1,
                     f"{name}: application response must retain a Date header")
+            banners = [value for key, value in response_headers if key.lower() == "server"]
+            require(banners == EXPECTED_SERVER_HEADERS[presentation],
+                    f"{name}: unexpected Server header for {presentation}: {banners!r}")
             if expected is not None:
                 require(response_body == expected, f"{name}: response bytes changed")
             canonical.append({"name": name, "status": response.status,
@@ -363,24 +372,24 @@ def run_case(nmap, lua, data, env, output, name, presentation, mode, timeout):
             if mode != "direct":
                 adapter = start_server(stack, AdapterServer(listen_port=PORT,
                                        backend_port=app.server_address[1], mode=mode, lua=lua))
-            result["application_before"] = application_checks(directory, "before", "initial")
+            result["application_before"] = application_checks(directory, "before", "initial", presentation)
             result["metrics_before_scan"] = adapter.metrics_snapshot() if adapter else None
             result["scan"] = run_scan(nmap, data, env, directory, timeout)
             result["metrics_after_scan"] = adapter.metrics_snapshot() if adapter else None
-            result["application_after"] = application_checks(directory, "after", STATE)
+            result["application_after"] = application_checks(directory, "after", STATE, presentation)
             scan = result["scan"]
             identity = scan["service_identity"]
             positive = (identity.get("name") == "honeypot"
                         and identity.get("product") == "Dionaea Honeypot httpd"
                         and identity.get("method") == "probed")
             result["honeypot_classification"] = positive
-            expected_positive = presentation == "generic" and mode == "dionaea-sip"
+            expected_positive = presentation in ("generic", "basehttp") and mode == "dionaea-sip"
             require(positive == expected_positive, "Ordinary scan classification differs from acceptance condition")
             if positive:
                 require(any("Probe SIPOptions matched with SIPOptions" in line for line in scan["hard_matches"]),
                         "Positive label lacks SIPOptions evidence")
                 result["camouflage_efficacy"] = "demonstrated_for_this_fixture"
-            elif presentation == "basehttp":
+            elif presentation == "basehttp-versioned":
                 require(identity.get("product") == "BaseHTTPServer" and identity.get("method") == "probed",
                         "Recognized-frontend control did not identify real BaseHTTPServer")
                 require(any("Probe GetRequest matched" in line for line in scan["hard_matches"]),
@@ -391,7 +400,7 @@ def run_case(nmap, lua, data, env, output, name, presentation, mode, timeout):
             else:
                 require(any("sending probe GetRequest " in line for line in scan["sent_probes"])
                         and any("sending probe SIPOptions " in line for line in scan["sent_probes"]),
-                        "Generic off control did not reach the relevant probes")
+                        "Off control did not reach the relevant probes")
                 require(not any(word in json.dumps(identity).lower() for word in ["honeypot", "dionaea", "honeyd"]),
                         "Off control has a honeypot identity")
                 result["camouflage_efficacy"] = "off_control"
@@ -447,7 +456,7 @@ def main():
             report[label] = {"command": command, "exit_code": completed.returncode,
                              "stdout": completed.stdout, "stderr": completed.stderr}
             require(completed.returncode == 0, f"{label} did not complete")
-        for presentation in ["generic", "basehttp"]:
+        for presentation in EXPECTED_SERVER_HEADERS:
             for suffix, mode in [("a-direct", "direct"), ("b-passthrough", "passthrough"),
                                  ("c-active", "dionaea-sip"), ("a-restored", "direct")]:
                 result = run_case(nmap, lua, data, env, output, presentation + "-" + suffix,
@@ -456,7 +465,7 @@ def main():
                 write_json(output / "summary.json", report)
                 require(result["status"] == "pass", "Case failed; see retained raw evidence")
         comparisons = []
-        for presentation in ["generic", "basehttp"]:
+        for presentation in EXPECTED_SERVER_HEADERS:
             cases = [case for case in report["cases"] if case["presentation"] == presentation]
             reference = cases[0]
             for case in cases[1:]:
@@ -470,6 +479,7 @@ def main():
         report["application_comparisons"] = comparisons
         report["http_compatibility"] = "pass_within_declared_reference_application_scope"
         report["generic_camouflage"] = "demonstrated"
+        report["basehttp_camouflage"] = "demonstrated"
         report["recognized_basehttp_camouflage"] = "not_effective_early_hard_match"
         report["inputs_after"] = snapshot(nmap, lua, data)
         require(report["inputs_before"] == report["inputs_after"], "Experiment source/runtime changed during run")
@@ -483,6 +493,7 @@ def main():
     print(json.dumps({"status": report["status"], "cases": len(report["cases"]),
                       "http_compatibility": report.get("http_compatibility", "not_established"),
                       "generic_camouflage": report.get("generic_camouflage", "not_established"),
+                      "basehttp_camouflage": report.get("basehttp_camouflage", "not_established"),
                       "recognized_basehttp_camouflage": report.get("recognized_basehttp_camouflage", "not_established"),
                       "summary": str(output / "summary.json"), "error": report.get("error")}, indent=2))
     return 0 if report["status"] == "pass" else 1

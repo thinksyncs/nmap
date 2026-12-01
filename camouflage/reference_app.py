@@ -8,9 +8,8 @@ value="initial" and an empty session store. Session tokens are random.
 HTTP/1.1 keep-alive, pipelining and Expect: 100-continue use Python's HTTP parser.
 Request bodies use Content-Length and are bounded; chunked request bodies are
 explicitly rejected. GET /stream exercises chunked HTTP/1.1 responses, falling
-back to Content-Length for HTTP/1.0 clients. Both presentation modes use exactly
-the same application code. "basehttp" exposes the real stdlib Server/Date
-headers, whereas "generic" omits the Server banner while retaining Date.
+back to Content-Length for HTTP/1.0 clients. The presentation controls the
+Server header. All presentations retain Date and use the same application code.
 """
 
 from __future__ import annotations
@@ -29,6 +28,7 @@ import threading
 
 
 ALLOWED_ORIGIN = "https://client.example.test"
+PRESENTATIONS = ("generic", "basehttp", "basehttp-versioned")
 MAX_BODY = 1024 * 1024
 MAX_ECHO = 512 * 1024
 STREAM_BODY = bytes(range(256)) * 1024
@@ -72,12 +72,17 @@ class ReferenceHandler(BaseHTTPRequestHandler):
         # HTTP request and cookie contents are not written to the console.
         pass
 
-    def send_response(self, code, message=None):
+    def version_string(self):
         if self.server.presentation == "basehttp":
-            super().send_response(code, message)
-        else:
+            return self.server_version.partition("/")[0]
+        return super().version_string()
+
+    def send_response(self, code, message=None):
+        if self.server.presentation == "generic":
             self.send_response_only(code, message)
             self.send_header("Date", self.date_time_string())
+        else:
+            super().send_response(code, message)
 
     def send_error(self, code, message=None, explain=None):
         # Keep malformed-protocol responses deterministic and avoid the stdlib
@@ -317,8 +322,8 @@ class ReferenceServer(ThreadingHTTPServer):
     block_on_close = False
 
     def __init__(self, port=0, presentation="generic"):
-        if presentation not in ("generic", "basehttp"):
-            raise ValueError("presentation must be generic or basehttp")
+        if presentation not in PRESENTATIONS:
+            raise ValueError(f"unknown presentation: {presentation}")
         if isinstance(port, bool) or not isinstance(port, int) or not 0 <= port <= 65535:
             raise ValueError("port must be an integer in 0..65535")
         self.presentation = presentation
@@ -359,7 +364,7 @@ class ReferenceServer(ThreadingHTTPServer):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=18081)
-    parser.add_argument("--presentation", choices=("generic", "basehttp"), default="generic")
+    parser.add_argument("--presentation", choices=PRESENTATIONS, default="generic")
     args = parser.parse_args()
     if not 0 <= args.port <= 65535:
         parser.error("--port must be 0..65535")
