@@ -1,0 +1,49 @@
+#!/bin/sh
+# Select the include used by one ProFTPD server or VirtualHost.
+set -eu
+if [ "$#" -ne 2 ]; then
+    echo 'Usage: service-camouflage-ftp {normal|active} DIRECTORY' >&2
+    exit 2
+fi
+prefix=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+share="$prefix/share/service-camouflage"
+case "$1" in
+    normal) profile="$share/proftpd-normal.conf" ;;
+    active) profile="$share/proftpd.conf" ;;
+    *) echo 'Usage: service-camouflage-ftp {normal|active} DIRECTORY' >&2; exit 2 ;;
+esac
+[ -r "$profile" ] || { echo "Missing FTP profile: $profile" >&2; exit 1; }
+directory=${2%/}
+if [ -z "$directory" ] || [ -L "$directory" ]; then
+    echo 'Choose a dedicated FTP configuration directory.' >&2
+    exit 1
+fi
+case "$directory" in /*) ;; *) directory="$PWD/$directory" ;; esac
+if [ ! -d "$directory" ]; then
+    mkdir -m 755 -- "$directory" || [ -d "$directory" ] || exit 1
+fi
+CDPATH= cd -- "$directory"
+# Only the calling administrator may change entries in this directory.
+mode=$(stat -c %a .)
+if [ "$(stat -c %u .)" != "$(id -u)" ] || [ "$((0$mode & 022))" -ne 0 ]; then
+    echo "Use an owned directory without group or other write permission: $directory" >&2
+    exit 1
+fi
+link=presentation.conf
+if ln -sT -- "$profile" "$link" 2>/dev/null; then exit 0; fi
+current=$(readlink -- "$link") || { echo "Cannot create managed link: $directory/$link" >&2; exit 1; }
+if [ "$(stat -c %u -- "$link")" != "$(id -u)" ]; then
+    echo "Unowned link: $directory/$link" >&2
+    exit 1
+fi
+[ "$current" != "$profile" ] || exit 0
+case "$current" in
+    "$share/proftpd-normal.conf"|"$share/proftpd.conf") ;;
+    *) echo "Unmanaged link: $directory/$link" >&2; exit 1 ;;
+esac
+# Rename on the same filesystem so a concurrent configuration read sees one
+# complete profile, including when another invocation is switching modes.
+stage=$(mktemp -d -- .ftp-switch.XXXXXXXX)
+trap 'rm -f -- "$stage/new"; rmdir -- "$stage"' EXIT
+ln -s -- "$profile" "$stage/new"
+mv -Tf -- "$stage/new" "$link"

@@ -12,10 +12,10 @@ Debian 13 の `service-camouflage` は HTTP、SSH、FTP の実サービスに、
 
 ## インストール
 
-リポジトリの `camouflage/downloads/service-camouflage_1.0.1_amd64.deb` をダウンロードし、保存先で実行します。
+リポジトリの `camouflage/downloads/service-camouflage_1.0.2_amd64.deb` をダウンロードし、保存先で実行します。
 
 ```sh
-sudo apt install --no-remove ./service-camouflage_1.0.1_amd64.deb
+sudo apt install --no-remove ./service-camouflage_1.0.2_amd64.deb
 ```
 
 APT が HAProxy、ProFTPD、OpenSSH の SFTP サブシステムなどの依存を解決します。`--no-remove` はインストールに既存パッケージの削除が必要な場合に停止します。このパッケージの設定は明示的に有効化します。依存先を新規インストールする場合のデーモン起動は、ディストリビューションのサービス管理設定に従います。
@@ -68,19 +68,26 @@ SSH バイナリには Dropbear 2026.94 と識別文字列を選ぶ小さな変�
 
 ## FTP
 
-対象の ProFTPD サーバーまたは `<VirtualHost>` の設定に次の行を追加します。同じ範囲に既存の `ServerIdent` があれば、その設定を置き換えます。
-
-```apache
-Include /usr/share/service-camouflage/proftpd.conf
-```
-
-Debian の標準構成なら、構文を確認してから設定を再読み込みします。
+対象の仮想ホスト専用のディレクトリを用意し、通常モードで初期化します。管理用ディレクトリは ProFTPD が自動で読み込む `conf.d` の外に置きます。
 
 ```sh
+sudo service-camouflage-ftp normal /etc/proftpd/shop-presentation
+```
+
+対象のサーバーまたは `<VirtualHost>` に次の行を加えます。ProFTPD は同じ範囲で先に現れる `ServerIdent` を採用するため、この行を既存の `ServerIdent` より前に置きます。既存の設定は通常モードに戻す際に使います。
+
+```apache
+Include /etc/proftpd/shop-presentation/presentation.conf
+```
+
+有効化するときは専用の include を切り替え、構文を確認してから ProFTPD に再読み込みさせます。
+
+```sh
+sudo service-camouflage-ftp active /etc/proftpd/shop-presentation
 sudo proftpd -t && sudo systemctl reload proftpd
 ```
 
-同じ FTP ポートで `220 Welcome to the ftp service` が返ります。無効化するには追加した行を外し、元の設定を同じ手順で再読み込みします。平文 FTP の認証とパッシブ転送を検証しました。暗黙の FTPS の外側からは暗号化前の挨拶を観測できません。
+新しい接続には `220 Welcome to the ftp service` が返ります。元の挨拶に戻すときは `active` を `normal` に替えて同じ手順を実行します。ProFTPD 1.3.8c の2つの仮想ホストで、対象だけが切り替わり、既に認証済みの接続は再読み込み後も転送を続けられることを確認しました。対象は平文 FTP です。
 
 ## 検証した範囲
 
@@ -105,14 +112,40 @@ sudo apt install build-essential dpkg-dev libcrypt-dev patch bzip2 curl ca-certi
 sh camouflage/native/build-deb.sh ./dist
 ```
 
-実通信の再検証には Bash、OpenSSL、curl、C コンパイラ、libssh2 の開発ヘッダー、OpenSSH の `ssh-keygen`、Nmap とこのブランチのプローブデータベースが必要です。インストール済みのパッケージに対して一般ユーザーとしてリポジトリルートで実行します。結果ディレクトリにはまだ存在しない名前を指定します。検証用の一時鍵と認証ファイルもそのディレクトリに作成されます。
+実通信の再検証には Bash、Perl、OpenSSL、curl、C コンパイラ、libssh2 の開発ヘッダー、OpenSSH の `ssh-keygen`、Nmap とこのブランチのプローブデータベースが必要です。インストール済みのパッケージに対して一般ユーザーとしてリポジトリルートで実行します。結果ディレクトリにはまだ存在しない名前を指定します。検証用の一時鍵と認証ファイルもそのディレクトリに作成されます。
 
 ```sh
 PATH="$PATH:/usr/sbin" bash camouflage/native/tests/verify.sh \
   /usr "$HOME/service-camouflage-check" "$(command -v nmap)" "$PWD"
 ```
 
-`summary.tsv` と各条件の Nmap XML が保存されます。検証プログラムの接続先は自身で起動したループバックのリスナーです。
+`summary.tsv` にサービス別の製品名とアプリケーション検査結果を保存します。HTTP・SFTP・FTP には各段階で異なる内容を送信し、65,536 バイトのファイルを 1,021 バイトで上書きした後の内容と長さ、および次の段階に移った後の内容を照合します。
+
+## 3サービスの判定を読む
+
+パッケージ同梱の `service-camouflage-check.nse` は、管理者が切り替えたループバック上のサービスを調べます。通常時の同じアドレス・TCP ポートを記録した XML を指定すると、Nmap のサービス検出が今回観測した製品名を通常時と比較できます。下記は上の実通信テストが自動で行う比較です。
+
+| 読むファイル | 見る項目 | 意味 |
+| --- | --- | --- |
+| `active.xml` | `observed_ports` | 通常時から切り替わり、対象プロファイルの製品名を表示したポート数 |
+| `restored.xml` | `observed_ports` | 設定を戻した後も対象プロファイルを表示したポート数。期待値は 0 |
+| `presentation-check.xml` | `changed_ports` とポート別の結果 | 通常時と解除後の識別情報が一致し、有効時だけ対象プロファイルになったポート数 |
+
+手動で測る場合は、偽装無効時に管理下のリスナーを指定して `normal.xml` を保存します。次の例では HTTP が 18080、SSH が 2222、FTP が 2121 です。偽装を有効にしてから、同じポートと同じ Nmap 設定で2つ目のコマンドを実行します。
+
+```sh
+nmap -n -sV -p 18080,2222,2121 -oX normal.xml 127.0.0.1
+nmap -n -sV -p 18080,2222,2121 --script /usr/share/service-camouflage/service-camouflage-check.nse \
+  --script-args 'service-camouflage-check.live=1,service-camouflage-check.normal=normal.xml' \
+  -oX active.xml 127.0.0.1
+```
+
+同梱の NSE は Nmap の製品判定を読み取ります。本物の honeypot と同じ応答を返すサービスを区別するには、管理下で行った設定変更の記録が必要です。上の自動テストで保存した3回の結果は、測定ディレクトリから通信せずに再比較できます。
+
+```sh
+nmap -n --script /usr/share/service-camouflage/service-camouflage-check.nse \
+  --script-args 'service-camouflage-check.normal=passthrough.xml,service-camouflage-check.active=active.xml,service-camouflage-check.restored=restored.xml'
+```
 
 PR のバナー比較も再現する場合は、当該コミットの `banner.nse` を取得し、SHA-256 を確認してから5番目の引数に指定します。通常の4条件のあと、有効状態で別途 `--version-all` を実行し、`banner-pr.xml` と `banner-pr-verdict.txt` を保存します。評価対象のスクリプトは変更しません。
 

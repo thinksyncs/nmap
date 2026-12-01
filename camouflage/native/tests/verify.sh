@@ -23,6 +23,8 @@ password=$(openssl rand -hex 24)
 export SERVICE_CAMOUFLAGE_KEYS="$work/keys"
 ssh_service="$prefix/bin/service-camouflage-ssh"
 http_service="$prefix/bin/service-camouflage-http"
+verifier="$prefix/share/service-camouflage/service-camouflage-check.nse"
+[[ -r $verifier ]] || { echo "Missing packaged verifier: $verifier" >&2; exit 1; }
 if [[ -n ${TEST_NSS_WRAPPER:-} ]]; then
     printf '%s:x:%s:%s:Test:%s:/bin/sh\n' "$user" "$(id -u)" "$(id -g)" "$work" > "$work/passwd"
     printf '%s:x:%s:%s\n' "$group" "$(id -g)" "$user" > "$work/group"
@@ -30,11 +32,13 @@ if [[ -n ${TEST_NSS_WRAPPER:-} ]]; then
 fi
 ssh-keygen -q -t ecdsa -b 256 -N '' -f "$work/client"
 ssh-keygen -q -t ecdsa -b 256 -N '' -f "$work/wrong"
+bash "$source_dir/ssh-init.sh" "$prefix"
+sh "$source_dir/ftp-profile.sh" "$prefix"
+perl "$source_dir/http-forwarding.pl" "$http_service"
 "$ssh_service" init "$work/client.pub" > "$work/init.log"
 "$prefix/lib/service-camouflage/dropbearkey" -y -f "$work/keys/hostkey" |
     awk '$1 == "ssh-ed25519" {print $2}' | base64 -d > "$work/host.blob"
 openssl rand 256 > "$work/wrong.blob"
-openssl rand 65536 > "$work/payload"
 mkdir "$work/ftp-home"
 hash=$(printf '%s' "$password" | openssl passwd -6 -stdin)
 printf 'transfer:%s:%s:%s:FTP:%s:/bin/sh\n' "$hash" "$(id -u)" "$(id -g)" "$work/ftp-home" > "$work/users"
@@ -93,11 +97,11 @@ PidFile "$work/proftpd.pid"
 ScoreboardFile "$work/scoreboard"
 AllowOverwrite on
 EOF
-    if [[ $active == active ]]; then
-        printf 'Include "%s/share/service-camouflage/proftpd.conf"\n' "$prefix" >> "$work/proftpd.conf"
-    else
-        printf 'ServerIdent on\n' >> "$work/proftpd.conf"
+    if [[ $active != direct ]]; then
+        "$prefix/bin/service-camouflage-ftp" "$active" "$work/ftp-presentation"
+        printf 'Include "%s/ftp-presentation/presentation.conf"\n' "$work" >> "$work/proftpd.conf"
     fi
+    printf 'ServerIdent on\n' >> "$work/proftpd.conf"
 }
 ssh_client() {
     "$work/ssh-exec" "$ssh" "$user" "$work/$1.pub" "$work/$1" "$work/$2.blob" "${@:3}"
@@ -106,7 +110,9 @@ curl_local() {
     curl -q --noproxy '*' --max-time 8 "$@"
 }
 check_app() {
-    local previous=$1 status
+    local previous=$1 size=$2 upload="$work/next-payload" status
+    # Keep the last successful write for the persistence checks below.
+    openssl rand "$size" > "$upload"
     status=$(curl_local -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:$web/state")
     [[ $status == 401 ]]
     curl_local -fsS -i -X OPTIONS "http://127.0.0.1:$web/state" |
@@ -115,18 +121,19 @@ check_app() {
         curl_local -fsS -H "Authorization: Bearer $password" "http://127.0.0.1:$web/state" > "$work/download"
         cmp "$work/payload" "$work/download"
     fi
-    curl_local -fsS -H "Authorization: Bearer $password" -T "$work/payload" "http://127.0.0.1:$web/state"
+    curl_local -fsS -H "Authorization: Bearer $password" -T "$upload" "http://127.0.0.1:$web/state"
     curl_local -fsS -H "Authorization: Bearer $password" "http://127.0.0.1:$web/state" > "$work/download"
-    cmp "$work/payload" "$work/download"
-    curl_local -fsS -I -H "Authorization: Bearer $password" "http://127.0.0.1:$web/state" | grep -qi 'Content-Length: 65536'
+    cmp "$upload" "$work/download"
+    curl_local -fsS -I -H "Authorization: Bearer $password" "http://127.0.0.1:$web/state" |
+        tr -d '\r' | grep -iqx "Content-Length: $size"
     if ssh_client client wrong > /dev/null 2>&1; then echo 'Accepted wrong host key' >&2; exit 1
     else [[ $? == 2 ]] || exit 1; fi
     if ssh_client wrong host > /dev/null 2>&1; then echo 'Accepted wrong client key' >&2; exit 1
     else [[ $? == 3 ]] || exit 1; fi
     [[ $(ssh_client client host) == ready ]]
     if [[ $previous == yes ]]; then ssh_client client host read "$work/sftp.bin" "$work/payload"; fi
-    ssh_client client host write "$work/sftp.bin" "$work/payload"
-    ssh_client client host read "$work/sftp.bin" "$work/payload"
+    ssh_client client host write "$work/sftp.bin" "$upload"
+    ssh_client client host read "$work/sftp.bin" "$upload"
     local ftp_url="ftp://127.0.0.1:$ftp/object"
     if curl_local -fsS --user transfer:wrong "$ftp_url" >/dev/null 2>&1; then
         echo 'Accepted wrong FTP password' >&2; exit 1
@@ -135,9 +142,10 @@ check_app() {
         curl_local -fsS --user "transfer:$password" "$ftp_url" > "$work/download"
         cmp "$work/payload" "$work/download"
     fi
-    curl_local -fsS --user "transfer:$password" -T "$work/payload" "$ftp_url"
+    curl_local -fsS --user "transfer:$password" -T "$upload" "$ftp_url"
     curl_local -fsS --user "transfer:$password" "$ftp_url" > "$work/download"
-    cmp "$work/payload" "$work/download"
+    cmp "$upload" "$work/download"
+    mv -- "$upload" "$work/payload"
 }
 product_for_port() {
     awk -v needle="portid=\"$1\"" -v active="$3" '
@@ -176,20 +184,29 @@ for condition in direct passthrough active restored; do
     fi
     "$ssh_service" "$mode" "127.0.0.1:$ssh" > "$work/$condition-ssh.log" 2>&1 &
     ssh_pid=$!
-    ftp_config "$mode"
+    if [[ $condition == direct ]]; then ftp_config direct; else ftp_config "$mode"; fi
     proftpd -n -c "$work/proftpd.conf" > "$work/$condition-ftp.log" 2>&1 &
     ftp_pid=$!
     wait_port "$ssh_pid" "$ssh"
     wait_port "$ftp_pid" "$ftp"
     previous=yes
     [[ $condition == direct ]] && previous=no
-    check_app "$previous"
-    timeout 180 "$nmap" --datadir "$data" --unprivileged -sT -Pn -n -sV --version-intensity 7 \
-        -p "$web,$ssh,$ftp" -oX "$work/$condition.xml" 127.0.0.1 > "$work/$condition-nmap.log"
+    check_app "$previous" 65536
+    check_args=()
+    if [[ $condition == active || $condition == restored ]]; then
+        check_args=(--script "$verifier" --script-args 'service-camouflage-check.live=1,service-camouflage-check.normal=passthrough.xml')
+    fi
+    (cd "$work" && timeout 180 "$nmap" --datadir "$data" --unprivileged -sT -Pn -n -sV --version-intensity 7 \
+        "${check_args[@]}" -p "$web,$ssh,$ftp" -oX "$condition.xml" 127.0.0.1 > "$condition-nmap.log")
+    if [[ $condition == active || $condition == restored ]]; then
+        observed=0
+        [[ $condition != active ]] || observed=3
+        grep -Fq "<elem key=\"observed_ports\">$observed</elem>" "$work/$condition.xml"
+    fi
     http_product=$(product_for_port "$web" "$condition" "$mode")
     ssh_product=$(product_for_port "$ssh" "$condition" "$mode")
     ftp_product=$(product_for_port "$ftp" "$condition" "$mode")
-    check_app yes
+    check_app yes 1021
     if [[ $condition == active ]]; then
         fragmented_sip
         if [[ -n $banner_script ]]; then
@@ -213,6 +230,10 @@ for condition in direct passthrough active restored; do
     printf '%s: %s | %s | %s\n' "$condition" "$http_product" "$ssh_product" "$ftp_product"
     stop_case
 done
+(cd "$work" && "$nmap" --datadir "$data" --unprivileged -n --script "$verifier" \
+    --script-args 'service-camouflage-check.normal=passthrough.xml,service-camouflage-check.active=active.xml,service-camouflage-check.restored=restored.xml' \
+    -oX presentation-check.xml > presentation-check.log)
+grep -Fq '<elem key="changed_ports">3</elem>' "$work/presentation-check.xml"
 direct_identity=$(awk -F '\t' '$1 == "direct" {print $2 FS $3 FS $4}' "$work/summary.tsv")
 restored_identity=$(awk -F '\t' '$1 == "restored" {print $2 FS $3 FS $4}' "$work/summary.tsv")
 [[ $direct_identity == "$restored_identity" ]]

@@ -12,15 +12,18 @@ dependency. [Supported signals and limits](camouflage/native/README.md).
 Download the Debian 13 amd64 package and run this in the download directory.
 
 ```sh
-sudo apt install --no-remove ./service-camouflage_1.0.1_amd64.deb
+sudo apt install --no-remove ./service-camouflage_1.0.2_amd64.deb
 ```
 
-Enable each profile on the intended listener. The SSH endpoint has its own keys and account policy. The guide covers activation, switching back, and the four-condition loopback comparison. [Download the Debian package](camouflage/downloads/service-camouflage_1.0.1_amd64.deb) · [構成・設定・検証手順（日本語）](camouflage/native/README.md).
+Enable each profile on the intended listener. The SSH endpoint has its own keys and account policy. The guide covers activation, switching back, and the four-condition loopback comparison. [Download the Debian package](camouflage/downloads/service-camouflage_1.0.2_amd64.deb) · [構成・設定・検証手順（日本語）](camouflage/native/README.md).
 
 On the same three loopback ports, Nmap reported `Dionaea Honeypot httpd`,
 `SSHTroll ssh honeypot` and `Dionaea honeypot ftpd` with all profiles active.
 Authenticated HTTP reads and writes, SSH commands and SFTP, and FTP transfers
-passed before and after each scan.
+passed before and after each scan. The included `service-camouflage-check.nse`
+compares those three presentations with an earlier scan of the same local ports.
+It can also read the normal, active and restored XML reports together to verify
+that each original identity returned. [Run the comparison](camouflage/native/README.md#3サービスの判定を読む).
 
 ## Earlier HTTP and SSH reference demos
 

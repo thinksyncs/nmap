@@ -11,16 +11,25 @@ fi
 case "${1:-}" in
     init)
         [ "$#" -eq 2 ] && [ -s "$2" ] || { echo 'Usage: service-camouflage-ssh init CLIENT_PUBLIC_KEY' >&2; exit 2; }
-        awk 'NF && !/^#/ { if ($1 !~ /^(ssh-|ecdsa-|sk-)/ || $2 !~ /^[A-Za-z0-9+\/=]+$/) exit 1; keys++ }
-             END { if (!keys) exit 1 }' "$2" || { echo 'Supply an OpenSSH-format public key file.' >&2; exit 2; }
         umask 077
-        mkdir -p "$(dirname "$identity")"
-        mkdir "$identity" || { echo "Choose the existing keys in $identity or move them before initialization." >&2; exit 1; }
-        if ! (cp -- "$2" "$identity/authorized_keys" && "$lib/dropbearkey" -t ed25519 -f "$identity/hostkey"); then
-            rm -f -- "$identity/hostkey" "$identity/authorized_keys"
-            rmdir -- "$identity"
+        parent=$(dirname -- "$identity")
+        mkdir -p -- "$parent"
+        if [ -e "$identity" ] || [ -L "$identity" ]; then
+            echo "Choose the existing keys in $identity or move them before initialization." >&2
             exit 1
         fi
+        # Publish both keys together. No listener can see a partial identity,
+        # and an interrupted init leaves the final name available for a retry.
+        stage=$(mktemp -d -- "$parent/.service-camouflage-init.XXXXXXXX")
+        trap 'rm -rf -- "$stage"' EXIT
+        trap 'exit 1' HUP INT TERM
+        cp -- "$2" "$stage/authorized_keys"
+        awk 'NF && !/^#/ { if ($1 !~ /^(ssh-|ecdsa-|sk-)/ || $2 !~ /^[A-Za-z0-9+\/=]+$/) exit 1; keys++ }
+             END { if (!keys) exit 1 }' "$stage/authorized_keys" || { echo 'Supply an OpenSSH-format public key file.' >&2; exit 2; }
+        "$lib/dropbearkey" -t ed25519 -f "$stage/hostkey" > /dev/null
+        mv -T --no-copy --update=none-fail -- "$stage" "$identity"
+        trap - EXIT HUP INT TERM
+        "$lib/dropbearkey" -y -f "$identity/hostkey"
         ;;
     normal|active|socket-normal|socket-active)
         [ "$#" -le 2 ] || exit 2
