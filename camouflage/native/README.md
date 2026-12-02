@@ -2,7 +2,7 @@
 
 Debian 13 の `service-camouflage` は HTTP、SSH、FTP の実サービスに、それぞれ honeypot と同じ識別情報を持たせます。配布形式は amd64 用の `.deb` です。ビルド、実行、検証に Python、JavaScript、Rust は使いません。
 
-現在実装したのは、3サービスの**特定の識別・プローブ応答**です。SSH は SSHTroll の識別文字列、FTP は Dionaea または Nepenthes の 220 応答、HTTP は Dionaea に一致する SIP OPTIONS 応答を使います。実際の SSHTroll や Dionaea が提供する全機能を再現する仕様ではありません。固定した Nmap の判定と、通常のアプリケーション機能が共存することを確認しています。
+HTTP は Dionaea の SIP OPTIONS 応答、SSH は SSHTroll または MockSSH の識別文字列、FTP は Dionaea または Nepenthes の 220 応答を選べます。HTTP サイトには Express Honeypot と同じ `robots.txt` も配布しています。どの検出器が何を観測するかは、プロトコルと設定によって異なります。
 
 | 接続先 | 構成 | アプリケーションを担当するもの |
 | --- | --- | --- |
@@ -12,10 +12,10 @@ Debian 13 の `service-camouflage` は HTTP、SSH、FTP の実サービスに、
 
 ## インストール
 
-リポジトリの `camouflage/downloads/service-camouflage_1.1.0_amd64.deb` をダウンロードし、保存先で実行します。
+リポジトリの `camouflage/downloads/service-camouflage_1.2.0_amd64.deb` をダウンロードし、保存先で実行します。
 
 ```sh
-sudo apt install --no-remove ./service-camouflage_1.1.0_amd64.deb
+sudo apt install --no-remove ./service-camouflage_1.2.0_amd64.deb
 ```
 
 APT が HAProxy、ProFTPD、OpenSSH の SFTP サブシステムなどの依存を解決します。`--no-remove` はインストールに既存パッケージの削除が必要な場合に停止します。このパッケージの設定は明示的に有効化します。依存先を新規インストールする場合のデーモン起動は、ディストリビューションのサービス管理設定に従います。
@@ -32,6 +32,22 @@ service-camouflage-http active 127.0.0.1:18080 127.0.0.1:18081
 
 別の端末からアプリの実際のパスを開いてください。比較するには Ctrl+C で停止し、同じ引数で `active` を `normal` に替えて起動します。Web サーバーには HAProxy からの TCP 接続が届きます。接続元 IP を認可に使うアプリには個別の設計が必要です。対象は平文 HTTP です。暗号化された HTTPS の前段でそのまま適用することはできません。
 
+### 既存サイトに Express Honeypot の robots.txt を置く
+
+対象サイトで `GET /robots.txt` が 404 を返し、ドキュメントルートの静的ファイルを公開できる場合に使えます。配布ファイルはすべてのクローラーに `/hive/` の巡回を控えるよう指示します。このポリシーを使いたいサイトで、下の `site_root` を実際のドキュメントルートに合わせてください。動的に生成するものも含め、既存のクロールポリシーがあるサイトではそちらを維持してください。[Express Honeypot の元実装](https://github.com/christophe77/express-honeypot/blob/0b0ea5aa2470a305a5613b8099f7a4d5172dfb20/express/seo/router.js#L17-L19)
+
+```sh
+site_root=/var/www/example/public
+asset=/usr/share/service-camouflage/express-robots.txt
+sudo ln -sT -- "$asset" "$site_root/robots.txt"
+```
+
+`ln` は既存のファイルやリンクがあると停止します。サイトの通常の URL から `/robots.txt` を取得して内容を確認してください。この設定はバックエンド側で有効になり、HAProxy の `active` モードとは個別に切り替えられます。元に戻すには上と同じ変数を設定した端末で、リンク先を確認して解除します。
+
+```sh
+[ "$(readlink -- "$site_root/robots.txt")" = "$asset" ] && sudo unlink -- "$site_root/robots.txt"
+```
+
 ## SSH
 
 このリスナーからシェルを使わせる **対象の一般 Unix ユーザーとして** 実行します。クライアントで用意した公開鍵だけをサーバーに渡します。
@@ -44,6 +60,10 @@ service-camouflage-ssh active 127.0.0.1:2222
 `init` は専用ディレクトリ `~/.config/service-camouflage/` にホスト鍵と `authorized_keys` を作り、ホスト公開鍵と指紋を表示します。クライアントは接続時にこの指紋を照合します。同じリスナーで通常の識別に戻すには Ctrl+C の後、`service-camouflage-ssh normal 127.0.0.1:2222` を実行します。ホスト鍵は共通です。
 
 OpenSSH の `sshd_config`、PAM、既存の 22 番のログインは独立しています。標準ポートで運用する場合は、対象ユーザーの認可、ホスト鍵、ポートの割り当てを決め、このリスナーをクライアントの接続先として明示的に配備してください。パッケージは既存の管理用 SSH 接続先を切り替えません。
+
+### MockSSH の識別を使う
+
+同じユーザーと初期化済みの鍵を使い、リスナーを停止してから `service-camouflage-ssh mockssh 127.0.0.1:2222` で再起動します。クライアントに返す最初の行は `SSH-2.0-OpenSSH_Mock MockSSH.py` です。この識別文字列を署名対象の鍵交換にも使います。`normal` で再起動すると Dropbear 本来の識別に戻ります。systemd のソケット経由では `socket-mockssh` を選べます。[MockSSH の元実装](https://github.com/ncouture/MockSSH/blob/0e2a40a9afc1668d21981fbb173a2685e1fe76db/MockSSH.py#L388)
 
 ### 同じ SSH 接続先を 22 番で提供する場合
 
@@ -117,6 +137,21 @@ PATH="$PATH:/usr/sbin" bash camouflage/native/tests/ftp-recog.sh \
 ```
 
 `recognition.tsv` に応答本文・応答行の判定と照合エラー、`transfers.tsv` に実際の転送サイズと SHA-256 が残ります。サーバーの通常動作と製品判定を個別に確認できます。
+
+<a id="http-ssh-independent-results"></a>
+
+## Nmap 以外で HTTP・SSH をどう判定したか
+
+1.2.0 の公開ファイルと SSH 識別を、honeydet 1.7.0 の公式バイナリで検証しました。対象としたのは HTTP の `GET /robots.txt` と、SSH の認証前の識別行です。各サービスにつき公開ルールを1件選び、同じループバックポートで通常・有効・復元の3段階を測りました。両方とも有効時だけ JSON で `IsHoneypot: true` と `Confidence: High` が返りました。[HTTP のルール 213](https://github.com/referefref/honeydet/blob/2366d8c17b7db3b88e8c9f12d5d0536e8e881c12/signatures.yaml#L2115-L2126) · [SSH のルール 1090](https://github.com/referefref/honeydet/blob/2366d8c17b7db3b88e8c9f12d5d0536e8e881c12/signatures.yaml#L9476-L9487)
+
+| 観測したサービス | 通常 | 有効 | 復元 |
+| --- | --- | --- | --- |
+| HTTP（WEBrick 1.9.1） | 404・陰性 | 200・`express-honeypot-robots-hive` | 404・陰性 |
+| SSH（Dropbear 2026.94） | 陰性 | `mockssh-ssh-default-banner` | 陰性 |
+
+HTTP のトップページは全段階で同じ内容を返しました。HTTP の陽性は `/robots.txt` を調べたときの結果です。SSH のアプリケーション検査では、同じホスト鍵でコマンドを実行し、未知の鍵を拒否し、MockSSH の識別を有効にした状態で 64 KiB の SFTP 転送内容を照合しました。
+
+同じ通信を Rapid7 Recog 3.1.38 でも照合しました。HTTP の `Server` ヘッダーは全段階で `WEBrick 1.9.1`、SSH は通常と復元時に `Dropbear SSH 2026.94`、MockSSH 有効時は一致なしでした。固定辞書で honeypot 製品を明示的に返す項目は FTP と X.509 証明書にあり、今回の平文 HTTP と SSH は Recog での陽性を達成していません。[固定した Recog 辞書](https://github.com/rapid7/recog/tree/f1191e24332c51d6a3d98457f64fba8dec340784/xml)
 
 ## 検証した範囲
 

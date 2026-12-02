@@ -5,8 +5,8 @@
 -	buf_putbytes(writebuf, (const unsigned char *) LOCAL_IDENT "\r\n", strlen(LOCAL_IDENT "\r\n"));
 +	ses.localident = LOCAL_IDENT;
 +#if DROPBEAR_SERVER
-+	if (IS_DROPBEAR_SERVER && svr_opts.honeypot_ident) {
-+		ses.localident = "SSH-2.0-SSHTroll";
++	if (IS_DROPBEAR_SERVER && svr_opts.ident_override) {
++		ses.localident = svr_opts.ident_override;
 +	}
 +#endif
 +	size_t len = strlen(ses.localident);
@@ -27,19 +27,23 @@
 --- a/src/runopts.h
 +++ b/src/runopts.h
 @@ -103,0 +104 @@
-+	int honeypot_ident;
++	const char *ident_override;
 --- a/src/session.h
 +++ b/src/session.h
 @@ -131,0 +132 @@
 +	const char *localident;
 --- a/src/svr-runopts.c
 +++ b/src/svr-runopts.c
-@@ -69,0 +70 @@
+@@ -69,0 +70,2 @@
 +					"-Z              Advertise SSHTroll before key exchange\n"
-@@ -186 +187 @@
++					"-Y              Advertise MockSSH before key exchange\n"
+@@ -186 +188 @@
 -	svr_opts.authorized_keys_dir = "~/.ssh";
 +	svr_opts.authorized_keys_dir = "~/.config/service-camouflage";
-@@ -229,0 +231,3 @@
+@@ -229,0 +232,6 @@
 +				case 'Z':
-+					svr_opts.honeypot_ident = 1;
++					svr_opts.ident_override = "SSH-2.0-SSHTroll";
++					break;
++				case 'Y':
++					svr_opts.ident_override = "SSH-2.0-OpenSSH_Mock MockSSH.py";
 +					break;

@@ -12,10 +12,10 @@ dependency. [Supported signals and limits](camouflage/native/README.md).
 Download the Debian 13 amd64 package and run this in the download directory.
 
 ```sh
-sudo apt install --no-remove ./service-camouflage_1.1.0_amd64.deb
+sudo apt install --no-remove ./service-camouflage_1.2.0_amd64.deb
 ```
 
-Enable each profile on the intended listener. The SSH endpoint has its own keys and account policy. The guide covers activation, switching back, and the four-condition loopback comparison. [Download the Debian package](camouflage/downloads/service-camouflage_1.1.0_amd64.deb) · [構成・設定・検証手順（日本語）](camouflage/native/README.md).
+Enable each profile on the intended listener. The SSH endpoint has its own keys and account policy. The guide covers activation, switching back, and the four-condition loopback comparison. [Download the Debian package](camouflage/downloads/service-camouflage_1.2.0_amd64.deb) · [構成・設定・検証手順（日本語）](camouflage/native/README.md).
 
 On the same three loopback ports, Nmap reported `Dionaea Honeypot httpd`,
 `SSHTroll ssh honeypot` and `Dionaea honeypot ftpd` with all profiles active.
@@ -33,6 +33,14 @@ FTP also has a `nepenthes` profile. Rapid7 Recog 3.1.38 identified its FTP
 greeting message as **Nepenthes honeypot** while ProFTPD continued to accept
 logins and file transfers. The `active` profile still selects Dionaea.
 [Select the FTP profile and reproduce the independent measurement](camouflage/native/README.md#rapid7-recog-での製品判定).
+
+Version 1.2.0 adds an optional Express Honeypot `robots.txt` for a site's
+document root and a `mockssh` identity for the authenticated SSH endpoint.
+In two loopback runs, honeydet 1.7.0 reported `IsHoneypot: true` only while
+each option was enabled, using its published rule for that file or greeting.
+Stock Rapid7 Recog identified the web server as WEBrick throughout and
+returned no match for the MockSSH greeting. After removing the HTTP file,
+check the public URL for a cached copy. [Settings](camouflage/native/README.md#http-ssh-independent-results) · [Download the measured responses and detector output](camouflage/downloads/service-camouflage_1.2.0_measurements.zip).
 
 ## Earlier HTTP and SSH reference demos
 

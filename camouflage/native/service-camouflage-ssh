@@ -31,7 +31,7 @@ case "${1:-}" in
         trap - EXIT HUP INT TERM
         "$lib/dropbearkey" -y -f "$identity/hostkey"
         ;;
-    normal|active|socket-normal|socket-active)
+    normal|active|mockssh|socket-normal|socket-active|socket-mockssh)
         [ "$#" -le 2 ] || exit 2
         bind=${2:-127.0.0.1:2222}
         [ -r "$identity/hostkey" ] && [ -s "$identity/authorized_keys" ] || { echo 'Initialize the dedicated keys first.' >&2; exit 1; }
@@ -42,8 +42,11 @@ case "${1:-}" in
             socket-*) set -- "$@" -i ;;
             *) set -- "$@" -F -P "$identity/server.pid" -p "$bind" ;;
         esac
-        case "$mode" in active|socket-active) set -- "$@" -Z ;; esac
+        case "$mode" in
+            active|socket-active) set -- "$@" -Z ;;
+            mockssh|socket-mockssh) set -- "$@" -Y ;;
+        esac
         exec "$lib/dropbear" "$@"
         ;;
-    *) echo 'Usage: service-camouflage-ssh init CLIENT_PUBLIC_KEY | {active|normal} [ADDRESS:PORT] | {socket-active|socket-normal}' >&2; exit 2 ;;
+    *) echo 'Usage: service-camouflage-ssh init CLIENT_PUBLIC_KEY | {normal|active|mockssh} [ADDRESS:PORT] | {socket-normal|socket-active|socket-mockssh}' >&2; exit 2 ;;
 esac
