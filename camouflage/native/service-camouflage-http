@@ -6,6 +6,10 @@ case "${1:-}" in normal|active|honeyd) ;; *) echo 'Usage: service-camouflage-htt
 prefix=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
 CAMOUFLAGE_SHARE="$prefix/share/service-camouflage"
 CAMOUFLAGE_MODE=$1
+if [ "$CAMOUFLAGE_MODE" = honeyd ]; then
+    IFS= read -r CAMOUFLAGE_SERVER_SOFTWARE < "$CAMOUFLAGE_SHARE/origins/server-software.txt"
+    export CAMOUFLAGE_SERVER_SOFTWARE
+fi
 HTTP_LISTEN=$2
 HTTP_BACKEND=$3
 export CAMOUFLAGE_MODE HTTP_LISTEN HTTP_BACKEND CAMOUFLAGE_SHARE

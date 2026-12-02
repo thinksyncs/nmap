@@ -4,7 +4,8 @@ The native Linux package lets HTTP, SSH and FTP services present themselves
 as honeypots while serving clients. HAProxy forwards HTTP to your
 application, a key-authenticated Dropbear endpoint runs commands and SFTP for
 its Unix account, and a ProFTPD configuration changes the FTP greeting. The
-package uses shell, C and Lua. Its runtime has no Python, JavaScript or Rust
+package includes optional origin settings for existing WEBrick and lighttpd
+sites. Its runtime has no Python, JavaScript or Rust
 dependency. [Supported signals and limits](camouflage/native/README.md).
 
 ## Install the native Linux package
@@ -12,14 +13,57 @@ dependency. [Supported signals and limits](camouflage/native/README.md).
 Download the Debian 13 amd64 package and run this in the download directory.
 
 ```sh
-sudo apt install --no-remove ./service-camouflage_1.3.0_amd64.deb
+sudo apt install --no-remove ./service-camouflage_1.4.0_amd64.deb
 ```
 
-Enable each profile on the intended listener. The SSH endpoint has its own keys and account policy. [Download the Debian package](camouflage/downloads/service-camouflage_1.3.0_amd64.deb) · [構成・設定・検証手順（日本語）](camouflage/native/README.md).
+Enable each profile on the intended listener. The SSH endpoint has its own keys and account policy. [Download the Debian package](camouflage/downloads/service-camouflage_1.4.0_amd64.deb) · [構成・設定・検証手順（日本語）](camouflage/native/README.md).
 
 ## Present an existing HTTP application as Honeyd
 
-Version 1.3.0 adds `honeyd` mode. With your HTTP application already running
+In 1.4.0, the web server can generate its own responses with the public name
+`HoneydHTTP/0.1 Python/2.4.6`. Choose the setting for the application you
+already run.
+
+- **WEBrick** — Start the intended application process with `ruby -r/usr/share/service-camouflage/origins/webrick-honeyd.rb ./app.rb`, using your actual entry point. The preload sets a process-wide default for new WEBrick servers, including their `Server` header and generated 404 footer. Explicit server options and application response headers take precedence.
+- **lighttpd** — Add `include "/usr/share/service-camouflage/origins/lighttpd-honeyd.conf"` after the site's existing `server.tag` in the configuration scope you want to change. On Debian, check and reload with `sudo lighttpd -tt -f /etc/lighttpd/lighttpd.conf && sudo systemctl reload lighttpd`. CGI can use `SERVER_SOFTWARE` to set the same name in a `103 Early Hints` response. A literal `Server` value in an application's interim response is controlled by that application.
+
+With the origin serving `127.0.0.1:18081`, start the public relay in
+`active` mode. It passes ordinary HTTP to the origin and answers the
+Dionaea SIP probe on the same port.
+
+```sh
+service-camouflage-http active 127.0.0.1:18080 127.0.0.1:18081
+```
+
+The release tests kept each application's public port fixed while changing the
+origin setting and relay mode. On lighttpd, all three tools observed the same
+site. Each used a different input.
+
+| Measurement | Normal | Active | Restored |
+| --- | --- | --- | --- |
+| Nmap 7.992SVN service detection, WEBrick site | WEBrick httpd 1.9.1 | Dionaea Honeypot httpd | WEBrick httpd 1.9.1 |
+| Nmap 7.992SVN service detection, lighttpd site | lighttpd 1.4.79 | Dionaea Honeypot httpd | lighttpd 1.4.79 |
+| honeydet 1.7.0, `GET /robots.txt` on lighttpd | Negative | Positive with the optional Express Honeypot file | Negative |
+| Recog 3.1.38, lighttpd `Server` field | lighttpd 1.4.79 | No product match | lighttpd 1.4.79 |
+
+Two additional WEBrick runs isolated the settings. With only the origin
+name changed, Nmap reported an open port with no product. With only the
+active relay, it still identified WEBrick. The combination yielded the
+Dionaea classification on this application.
+
+In the lighttpd test, the CGI used its supplied `SERVER_SOFTWARE` value in
+both the interim `103 Early Hints` and final `200`. Both carried the Honeyd
+name when active. An application that writes its own literal header still
+controls that value. Authenticated writes and reads succeeded in every phase.
+
+To restore service, restart WEBrick
+with its original command or remove the lighttpd include and reload. Stop the
+public relay with Ctrl+C and restart it on the same addresses in `normal` mode.
+[Origin setup and tests](camouflage/native/README.md#origin-http) · [1.4.0 HTTP measurements](camouflage/downloads/service-camouflage_1.4.0_http-measurements.zip).
+
+### Set the final response header at the proxy
+
+Version 1.3.0 introduced `honeyd` mode. With your HTTP application already running
 on `127.0.0.1:18081`, start the HAProxy listener in one terminal.
 
 ```sh

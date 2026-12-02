@@ -3,7 +3,7 @@
 set -eu
 umask 022
 src=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-version=1.3.0
+version=1.4.0
 out=$(realpath -m "${1:-.}")
 if [ -n "${DROPBEAR_TARBALL:-}" ]; then DROPBEAR_TARBALL=$(realpath "$DROPBEAR_TARBALL"); fi
 mkdir -p "$out"
@@ -46,6 +46,10 @@ done
 install -m755 "$src/service-camouflage-ssh" "$src/service-camouflage-http" "$src/service-camouflage-ftp" "$root/usr/bin/"
 install -m644 "$src/haproxy.cfg" "$src/http.lua" "$src/proftpd.conf" "$src/proftpd-normal.conf" "$src/proftpd-nepenthes.conf" "$src/../lua/dionaea_sip.lua" "$share/"
 install -m644 "$src/express-robots.txt" "$share/"
+install -d "$share/origins"
+install -m644 "$src/origins/server-software.txt" "$src/origins/webrick-honeyd.rb" "$share/origins/"
+IFS= read -r server_software < "$share/origins/server-software.txt"
+printf 'server.tag := "%s"\n' "$server_software" > "$share/origins/lighttpd-honeyd.conf"
 install -m644 "$src/../../scripts/service-camouflage-check.nse" "$share/"
 install -m644 "$src/README.md" "$doc/"
 install -d "$doc/examples"

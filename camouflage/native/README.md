@@ -2,20 +2,20 @@
 
 Debian 13 の `service-camouflage` は HTTP、SSH、FTP の実サービスに、それぞれ honeypot と同じ識別情報を持たせます。配布形式は amd64 用の `.deb` です。ビルド、実行、検証に Python、JavaScript、Rust は使いません。
 
-1.3.0 では、正規の HTTP リクエストに対して Honeyd の製品名を表示するモードを追加しました。既存の HTTP 設定では Dionaea の SIP OPTIONS 応答を、SSH では SSHTroll または MockSSH の識別文字列を、FTP では Dionaea または Nepenthes の 220 応答を選べます。HTTP サイトには Express Honeypot と同じ `robots.txt` も配布しています。
+1.4.0 では、WEBrick または lighttpd を使うサイトで、Web サーバー自身が Honeyd の製品名を含む応答を生成できます。公開ポートでは HAProxy が通常の HTTP を中継し、対応する SIP OPTIONS に Dionaea 形式で応答します。SSH では SSHTroll または MockSSH の識別文字列を、FTP では Dionaea または Nepenthes の 220 応答を選べます。
 
 | 接続先 | 構成 | アプリケーションを担当するもの |
 | --- | --- | --- |
-| HTTP | クライアント → HAProxy → 指定した HTTP バックエンド | 認証、コンテンツ、読み書きは既存の Web アプリが担当します。`honeyd` を選ぶと HAProxy が応答の `Server` ヘッダーを設定します。 |
+| HTTP | クライアント → HAProxy → 指定した HTTP バックエンド | 認証、コンテンツ、読み書きは既存の Web アプリが担当します。製品名は WEBrick・lighttpd の設定で変更でき、HAProxy で最終応答ヘッダーを変更する方法もあります。 |
 | SSH | クライアント → 同梱の Dropbear | 起動した一般ユーザーの公開鍵認証、Unix シェル、コマンド実行、SFTP。識別文字列を鍵交換にも使用します。 |
 | FTP | クライアント → 既存の ProFTPD | 現在のユーザー認証、ホーム、転送ポート、ファイル権限。設定で最初の 220 応答を変更します。 |
 
 ## インストール
 
-Debian 13 amd64 用のパッケージをダウンロードし、保存先で実行します。[1.3.0 の Debian パッケージ](../downloads/service-camouflage_1.3.0_amd64.deb)
+Debian 13 amd64 用のパッケージをダウンロードし、保存先で実行します。[1.4.0 の Debian パッケージ](../downloads/service-camouflage_1.4.0_amd64.deb)
 
 ```sh
-sudo apt install --no-remove ./service-camouflage_1.3.0_amd64.deb
+sudo apt install --no-remove ./service-camouflage_1.4.0_amd64.deb
 ```
 
 APT が HAProxy、ProFTPD、OpenSSH の SFTP サブシステムなどの依存を解決します。`--no-remove` はインストールに既存パッケージの削除が必要な場合に停止します。このパッケージの設定は明示的に有効化します。依存先を新規インストールする場合のデーモン起動は、ディストリビューションのサービス管理設定に従います。
@@ -32,7 +32,62 @@ APT が HAProxy、ProFTPD、OpenSSH の SFTP サブシステムなどの依存�
 | `active` | 通常の HTTP は TCP でそのまま中継します。接続先頭の対応する SIP OPTIONS にだけ Dionaea 形式で応答します。 |
 | `honeyd` | HAProxy が HTTP を解釈し、アプリの最終応答の `Server` を `HoneydHTTP/0.1 Python/2.4.6` に設定します。対応する SIP OPTIONS には `active` と同じ応答を返します。 |
 
-例では既存のアプリが `127.0.0.1:18081` で稼働しています。別のポートを利用者向けのリスナーとして起動します。
+<a id="origin-http"></a>
+
+### WEBrick・lighttpd 自身の応答に Honeyd の製品名を使う（1.4.0）
+
+対象サイトの Web サーバーに合わせて、以下のどちらかを設定します。Ruby・WEBrick と lighttpd はそれぞれの設定を使うサイトだけで必要です。
+
+**WEBrick** を使う場合は、普段の起動コマンドに `-r` を加えてアプリを再起動します。以下はエントリーポイントが `./app.rb` の場合です。
+
+```sh
+ruby -r/usr/share/service-camouflage/origins/webrick-honeyd.rb ./app.rb
+```
+
+このファイルを読み込んだプロセスでは、その後に起動するすべての WEBrick サーバーの `ServerSoftware` の既定値が変わります。通常の `Server` ヘッダーと、WEBrick が生成する 404 ページのフッターに `HoneydHTTP/0.1 Python/2.4.6` が出ます。アプリがサーバーの起動オプションや個別の応答で製品名を明示した場合は、その指定が優先されます。1 プロセス内の特定のサーバーだけに適用する場合は、その `WEBrick::HTTPServer` の生成時に `ServerSoftware` で同じ文字列を指定します。
+
+**lighttpd** を使う場合は、運用者が管理する設定ファイルを開き、対象のサーバーまたは仮想ホストの範囲内で、既存の `server.tag` の後に次の行を加えます。
+
+```lighttpd
+include "/usr/share/service-camouflage/origins/lighttpd-honeyd.conf"
+```
+
+同梱ファイルは `server.tag := "HoneydHTTP/0.1 Python/2.4.6"` を設定します。Debian の構成をチェックし、成功したら再読み込みします。
+
+```sh
+sudo lighttpd -tt -f /etc/lighttpd/lighttpd.conf && sudo systemctl reload lighttpd
+```
+
+lighttpd が返す通常の最終応答と 404 の `Server` にこの値が出ます。CGI にも `SERVER_SOFTWARE` として渡されます。実機の `mod_cgi` では、CGI がその変数を途中応答と最終応答の両方に使うと、`103 Early Hints` と 200 の `Server` が一致しました。CGI が途中応答の `Server` を省略すると、103 にはこのヘッダーが付きません。途中応答に固定値を書く場合は、その値もアプリ側で管理してください。
+
+**公開ポート** には `active` を指定します。例では設定済みの Web アプリが `127.0.0.1:18081` で動いています。別の端末で中継を起動します。
+
+```sh
+service-camouflage-http active 127.0.0.1:18080 127.0.0.1:18081
+```
+
+利用者向けの `127.0.0.1:18080` を通して、既存ページと 404 を確認してください。`active` は HTTP をそのまま中継し、対応する SIP OPTIONS には同じポートで Dionaea 形式の応答を返します。Nmap はこの公開リスナーを `Dionaea Honeypot httpd` と判定しました。HTTP で利用者に見える `HoneydHTTP` は Web サーバーが設定する名前です。通常時と復元後には、WEBrick のサイトは WEBrick、lighttpd のサイトは lighttpd と判定されました。[1.4.0 の HTTP 測定結果](../downloads/service-camouflage_1.4.0_http-measurements.zip)
+
+**復元** するには、WEBrick は `-r` を外して元の起動コマンドで再起動します。lighttpd は追加した `include` を外し、同じ構文チェックと再読み込みを行います。公開リスナーを Ctrl+C で停止し、同じポート・バックエンドで中継も通常に戻します。
+
+```sh
+service-camouflage-http normal 127.0.0.1:18080 127.0.0.1:18081
+```
+
+手元で検証するには、パッケージをインストールした環境で、対象の Web サーバーに対応するテストを選びます。リポジトリルートから一般ユーザーとして実行し、保存先には新しいディレクトリ名を指定します。WEBrick のテストは Ruby と WEBrick、lighttpd のテストは lighttpd と `mod_cgi` を使います。
+
+```sh
+PATH="$PATH:/usr/sbin" bash camouflage/native/tests/webrick-origin.sh /usr "$HOME/webrick-origin-check"
+PATH="$PATH:/usr/sbin" bash camouflage/native/tests/lighttpd-origin.sh /usr "$HOME/lighttpd-origin-check"
+```
+
+各テストの `observations.tsv` と保存された HTTP 応答で、設定切り替え前後の値を確認できます。
+
+WEBrick 1.9.1 の試験では、各段階で HTTP 認証と 64 KiB の書き込み・読み戻しが成功し、設定切り替え後も前のデータを読み戻せました。lighttpd 1.4.79 の試験では、同じ公開ポートに任意の Express Honeypot ファイルも配置しました。honeydet 1.7.0 の対象ルールは `GET /robots.txt` に対し、ファイルの公開時だけ陽性でした。このファイルを使う場合の配置・解除手順は本ページの「既存サイトに Express Honeypot の robots.txt を置く」にあります。
+
+### HAProxy で最終応答の Server を設定する（1.3.0 から）
+
+Web アプリに変更を加えず、HAProxy で最終応答ヘッダーを設定する場合は `honeyd` を選びます。例では既存のアプリが `127.0.0.1:18081` で稼働しています。
 
 ```sh
 service-camouflage-http honeyd 127.0.0.1:18080 127.0.0.1:18081
