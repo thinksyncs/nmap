@@ -3,7 +3,7 @@
 set -eu
 umask 022
 src=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-version=1.2.0
+version=1.3.0
 out=$(realpath -m "${1:-.}")
 if [ -n "${DROPBEAR_TARBALL:-}" ]; then DROPBEAR_TARBALL=$(realpath "$DROPBEAR_TARBALL"); fi
 mkdir -p "$out"

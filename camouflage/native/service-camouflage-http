@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-case "${1:-}" in normal|active) ;; *) echo 'Usage: service-camouflage-http {active|normal} LISTEN_ADDRESS:PORT BACKEND_ADDRESS:PORT' >&2; exit 2 ;; esac
+case "${1:-}" in normal|active|honeyd) ;; *) echo 'Usage: service-camouflage-http {normal|active|honeyd} LISTEN_ADDRESS:PORT BACKEND_ADDRESS:PORT' >&2; exit 2 ;; esac
 [ "$#" -eq 3 ] || exit 2
 [ "$2" != "$3" ] || { echo 'Use separate frontend and backend sockets.' >&2; exit 2; }
 prefix=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)

@@ -2,35 +2,71 @@
 
 Debian 13 の `service-camouflage` は HTTP、SSH、FTP の実サービスに、それぞれ honeypot と同じ識別情報を持たせます。配布形式は amd64 用の `.deb` です。ビルド、実行、検証に Python、JavaScript、Rust は使いません。
 
-HTTP は Dionaea の SIP OPTIONS 応答、SSH は SSHTroll または MockSSH の識別文字列、FTP は Dionaea または Nepenthes の 220 応答を選べます。HTTP サイトには Express Honeypot と同じ `robots.txt` も配布しています。どの検出器が何を観測するかは、プロトコルと設定によって異なります。
+1.3.0 では、正規の HTTP リクエストに対して Honeyd の製品名を表示するモードを追加しました。既存の HTTP 設定では Dionaea の SIP OPTIONS 応答を、SSH では SSHTroll または MockSSH の識別文字列を、FTP では Dionaea または Nepenthes の 220 応答を選べます。HTTP サイトには Express Honeypot と同じ `robots.txt` も配布しています。
 
 | 接続先 | 構成 | アプリケーションを担当するもの |
 | --- | --- | --- |
-| HTTP | クライアント → HAProxy → 指定した HTTP バックエンド | 既存の Web アプリ。HAProxy は最初の SIP OPTIONS にだけ Lua の応答を返します。 |
+| HTTP | クライアント → HAProxy → 指定した HTTP バックエンド | 認証、コンテンツ、読み書きは既存の Web アプリが担当します。`honeyd` を選ぶと HAProxy が応答の `Server` ヘッダーを設定します。 |
 | SSH | クライアント → 同梱の Dropbear | 起動した一般ユーザーの公開鍵認証、Unix シェル、コマンド実行、SFTP。識別文字列を鍵交換にも使用します。 |
 | FTP | クライアント → 既存の ProFTPD | 現在のユーザー認証、ホーム、転送ポート、ファイル権限。設定で最初の 220 応答を変更します。 |
 
 ## インストール
 
-リポジトリの `camouflage/downloads/service-camouflage_1.2.0_amd64.deb` をダウンロードし、保存先で実行します。
+Debian 13 amd64 用のパッケージをダウンロードし、保存先で実行します。[1.3.0 の Debian パッケージ](../downloads/service-camouflage_1.3.0_amd64.deb)
 
 ```sh
-sudo apt install --no-remove ./service-camouflage_1.2.0_amd64.deb
+sudo apt install --no-remove ./service-camouflage_1.3.0_amd64.deb
 ```
 
 APT が HAProxy、ProFTPD、OpenSSH の SFTP サブシステムなどの依存を解決します。`--no-remove` はインストールに既存パッケージの削除が必要な場合に停止します。このパッケージの設定は明示的に有効化します。依存先を新規インストールする場合のデーモン起動は、ディストリビューションのサービス管理設定に従います。
 
-実行時の直接依存は `libc6`（同梱の Dropbear が使用）、`haproxy`（HTTP の TCP 中継と Lua）、`proftpd-core`（FTP サーバー）、`openssh-sftp-server`（SSH の SFTP サブシステム）です。公開鍵認証のみをビルド時に有効化し、不要になった `libcrypt1` へのバイナリ依存を除きました。Node.js、Rust、Python は `.deb` の依存にありません。
+実行時の直接依存は `libc6`（同梱の Dropbear が使用）、`haproxy`（HTTP プロキシ、TCP 中継と Lua）、`proftpd-core`（FTP サーバー）、`openssh-sftp-server`（SSH の SFTP サブシステム）です。公開鍵認証のみをビルド時に有効化し、不要になった `libcrypt1` へのバイナリ依存を除きました。Node.js、Rust、Python は `.deb` の依存にありません。
 
 ## HTTP
 
-例ではバックエンドが `127.0.0.1:18081` で動いています。利用者が接続するリスナーとバックエンドには別々のソケットを指定します。
+コマンドの書式は `service-camouflage-http MODE LISTEN BACKEND` です。公開する平文 HTTP サービスに合わせてモードを選びます。
+
+| モード | 利用者がそのポートに接続すると |
+| --- | --- |
+| `normal` | バックエンドまで TCP で中継し、アプリ自身の応答を返します。 |
+| `active` | 通常の HTTP は TCP でそのまま中継します。接続先頭の対応する SIP OPTIONS にだけ Dionaea 形式で応答します。 |
+| `honeyd` | HAProxy が HTTP を解釈し、アプリの最終応答の `Server` を `HoneydHTTP/0.1 Python/2.4.6` に設定します。対応する SIP OPTIONS には `active` と同じ応答を返します。 |
+
+例では既存のアプリが `127.0.0.1:18081` で稼働しています。別のポートを利用者向けのリスナーとして起動します。
 
 ```sh
-service-camouflage-http active 127.0.0.1:18080 127.0.0.1:18081
+service-camouflage-http honeyd 127.0.0.1:18080 127.0.0.1:18081
 ```
 
-別の端末からアプリの実際のパスを開いてください。比較するには Ctrl+C で停止し、同じ引数で `active` を `normal` に替えて起動します。Web サーバーには HAProxy からの TCP 接続が届きます。接続元 IP を認可に使うアプリには個別の設計が必要です。対象は平文 HTTP です。暗号化された HTTPS の前段でそのまま適用することはできません。
+別の端末からリスナーを通してアプリのヘッダーを確認します。以下はアプリに `/health` がある場合の例です。実際に提供しているパスに置き換えてください。
+
+```sh
+curl --noproxy '*' -sSI http://127.0.0.1:18080/health
+```
+
+`Server` の値は `HoneydHTTP/0.1 Python/2.4.6` になります。Honeyd 1.5c の内蔵 Web サーバーの製品名に、当時の Python 2.4.6 が付ける版表記を組み合わせています。HAProxy がこの値を返すので、Python のインストールは不要です。[Honeyd の元実装](https://github.com/provos/honeyd/blob/536259d842769e53520c141aa491176576288204/honeyd/webserver/server.py#L16-L48) · [CPython 2.4.6 のヘッダー生成](https://github.com/python/cpython/blob/v2.4.6/Lib/BaseHTTPServer.py#L435-L437)
+
+書き換えの対象は最終応答です。アプリが途中で送る `103 Early Hints` に `Server` がある場合、その途中応答にはアプリ側の値が出ます。
+
+アプリ自身のヘッダーに戻すには、リスナーを起動した端末で Ctrl+C を押し、同じアドレス・ポートとバックエンドを使って再起動します。上の `curl` でもう一度確認できます。
+
+```sh
+service-camouflage-http normal 127.0.0.1:18080 127.0.0.1:18081
+```
+
+どのモードでも、バックエンドには HAProxy からの接続が届きます。接続元 IP を認可に使うアプリには個別の設計が必要です。HTTPS を使うサイトでは TLS を終端する構成が別途必要です。
+
+<a id="honeyd-check"></a>
+
+### HTTP ヘッダーとアプリの動作を検証する
+
+1.3.0 をインストールした Debian 環境で、Bash、C コンパイラ、curl、Perl、OpenSSL、GNU coreutils を使います。リポジトリルートで一般ユーザーとして実行し、保存先にはまだ存在しないディレクトリを指定してください。
+
+```sh
+PATH="$PATH:/usr/sbin" bash camouflage/native/tests/http-server-header.sh /usr "$HOME/http-server-header-check"
+```
+
+同じポートで `normal` → `honeyd` → `normal` と切り替え、GET と HEAD の 200、認証失敗時の 401、認証付き PUT の 204 とその後の読み戻し、OPTIONS の 204 と CORS ヘッダーを確認します。`observations.tsv` には各要求のステータスと最終応答の `Server` 値が残ります。さらに `honeyd` では別の接続で HTTP 以外の SIP OPTIONS 開始行を送り、従来の応答とのバイト一致を確認します。
 
 ### 既存サイトに Express Honeypot の robots.txt を置く
 
@@ -140,7 +176,7 @@ PATH="$PATH:/usr/sbin" bash camouflage/native/tests/ftp-recog.sh \
 
 <a id="http-ssh-independent-results"></a>
 
-## Nmap 以外で HTTP・SSH をどう判定したか
+## 1.2.0 で測定した HTTP・SSH の判定
 
 1.2.0 の公開ファイルと SSH 識別を、honeydet 1.7.0 の公式バイナリで検証しました。対象としたのは HTTP の `GET /robots.txt` と、SSH の認証前の識別行です。各サービスにつき公開ルールを1件選び、同じループバックポートで通常・有効・復元の3段階を測りました。両方とも有効時だけ JSON で `IsHoneypot: true` と `Confidence: High` が返りました。[HTTP のルール 213](https://github.com/referefref/honeydet/blob/2366d8c17b7db3b88e8c9f12d5d0536e8e881c12/signatures.yaml#L2115-L2126) · [SSH のルール 1090](https://github.com/referefref/honeydet/blob/2366d8c17b7db3b88e8c9f12d5d0536e8e881c12/signatures.yaml#L9476-L9487)
 
@@ -177,7 +213,7 @@ RUBYLIB="$recog_dir/lib" bash camouflage/native/tests/replay-http-ssh-recog.sh \
 
 ## 検証した範囲
 
-同じループバックの3ポートで、直接接続、偽装無効、有効、解除後の順に測定します。3サービスを同時に動かし、同じ Nmap と同じプローブデータベースで評価しました。
+以下は従来の `active` モードを使った3サービスの測定です。同じループバックの3ポートで、直接接続、偽装無効、有効、解除後の順に測定します。3サービスを同時に動かし、同じ Nmap と同じプローブデータベースで評価しました。
 
 | サービス | 有効時の Nmap 製品名 | 各スキャンの前後で確認する機能 |
 | --- | --- | --- |

@@ -1,7 +1,7 @@
 # Honeypot camouflage for HTTP, SSH and FTP
 
-The native Linux package gives three working services identification signals
-that a fixed Nmap scan classifies as honeypots. HAProxy forwards HTTP to your
+The native Linux package lets HTTP, SSH and FTP services present themselves
+as honeypots while serving clients. HAProxy forwards HTTP to your
 application, a key-authenticated Dropbear endpoint runs commands and SFTP for
 its Unix account, and a ProFTPD configuration changes the FTP greeting. The
 package uses shell, C and Lua. Its runtime has no Python, JavaScript or Rust
@@ -12,10 +12,52 @@ dependency. [Supported signals and limits](camouflage/native/README.md).
 Download the Debian 13 amd64 package and run this in the download directory.
 
 ```sh
-sudo apt install --no-remove ./service-camouflage_1.2.0_amd64.deb
+sudo apt install --no-remove ./service-camouflage_1.3.0_amd64.deb
 ```
 
-Enable each profile on the intended listener. The SSH endpoint has its own keys and account policy. The guide covers activation, switching back, and the four-condition loopback comparison. [Download the Debian package](camouflage/downloads/service-camouflage_1.2.0_amd64.deb) · [構成・設定・検証手順（日本語）](camouflage/native/README.md).
+Enable each profile on the intended listener. The SSH endpoint has its own keys and account policy. [Download the Debian package](camouflage/downloads/service-camouflage_1.3.0_amd64.deb) · [構成・設定・検証手順（日本語）](camouflage/native/README.md).
+
+## Present an existing HTTP application as Honeyd
+
+Version 1.3.0 adds `honeyd` mode. With your HTTP application already running
+on `127.0.0.1:18081`, start the HAProxy listener in one terminal.
+
+```sh
+service-camouflage-http honeyd 127.0.0.1:18080 127.0.0.1:18081
+```
+
+In a second terminal, request an existing application path through the frontend.
+For an application with a `/health` endpoint, run the following.
+
+```sh
+curl --noproxy '*' -sSI http://127.0.0.1:18080/health
+```
+
+The final HTTP response carries `Server: HoneydHTTP/0.1 Python/2.4.6`.
+An interim `103 Early Hints` response retains any `Server` header supplied by the application.
+HAProxy sets that historical identification. Your backend handles application
+requests and authentication. To restore its own headers, stop the listener
+with Ctrl+C, then restart it on the same port.
+
+```sh
+service-camouflage-http normal 127.0.0.1:18080 127.0.0.1:18081
+```
+
+Both `active` and `honeyd` answer the existing Dionaea SIP probe.
+`active` forwards ordinary HTTP bytes directly to the backend.
+The loopback test checks both the final HTTP header and application behavior
+through activation and restoration. [Run the HTTP checks](camouflage/native/README.md#honeyd-check).
+
+On a WEBrick 1.9.1 site, the home page, the site's own robots.txt and a 404
+all carried the Honeyd header while this profile was enabled. Each page kept
+its original status and body, including WEBrick's signature in the default
+404 page footer. Stock Recog 3.1.38 reported WEBrick before activation and
+after restoration, and no product match for the Honeyd header. In a separate
+ordinary service scan against the C test application, Nmap 7.992SVN identified
+the `honeyd` listener as `HAProxy http proxy`.
+[1.3.0 HTTP responses and detector results](camouflage/downloads/service-camouflage_1.3.0_http-measurements.zip).
+
+## Earlier package measurements
 
 On the same three loopback ports, Nmap reported `Dionaea Honeypot httpd`,
 `SSHTroll ssh honeypot` and `Dionaea honeypot ftpd` with all profiles active.
@@ -34,7 +76,7 @@ greeting message as **Nepenthes honeypot** while ProFTPD continued to accept
 logins and file transfers. The `active` profile still selects Dionaea.
 [Select the FTP profile and reproduce the independent measurement](camouflage/native/README.md#rapid7-recog-での製品判定).
 
-Version 1.2.0 adds an optional Express Honeypot `robots.txt` for a site's
+Version 1.2.0 added an optional Express Honeypot `robots.txt` for a site's
 document root and a `mockssh` identity for the authenticated SSH endpoint.
 In two loopback runs, honeydet 1.7.0 reported `IsHoneypot: true` only while
 each option was enabled, using its published rule for that file or greeting.
@@ -42,7 +84,7 @@ We supplied the HTTP `Server` header value and the SSH identification to stock R
 Across both runs, its full set of matches contained only WEBrick for HTTP and
 no entry for the active MockSSH greeting. [Recog inputs, results and offline replay](camouflage/native/README.md#recog-replay).
 
-After removing the HTTP file, check the public URL for a cached copy. [Settings](camouflage/native/README.md#http-ssh-independent-results) · [Download the measured responses and detector output](camouflage/downloads/service-camouflage_1.2.0_measurements.zip).
+After removing the HTTP file, check the public URL for a cached copy. [Settings](camouflage/native/README.md#http-ssh-independent-results) · [Download the 1.2.0 measurements](camouflage/downloads/service-camouflage_1.2.0_measurements.zip).
 
 ## Earlier HTTP and SSH reference demos
 
