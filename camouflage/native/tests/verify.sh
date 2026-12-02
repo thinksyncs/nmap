@@ -49,6 +49,12 @@ if [[ $(sha256sum "$data/nmap-service-probes" | cut -d' ' -f1) != 57cc029b3610a5
 fi
 nmap_hash=$(sha256sum "$nmap" | cut -d' ' -f1)
 printf 'condition\thttp\tssh\tftp\tapplication_checks\n' > "$work/summary.tsv"
+printf 'phase\tcheck\tvalue\n' > "$work/observations.tsv"
+measurement_failed=0
+record_mismatch() {
+    printf 'Measurement mismatch: %s\n' "$1" >&2
+    measurement_failed=1
+}
 app_pid= proxy_pid= ssh_pid= ftp_pid=
 stop_case() {
     local pid
@@ -115,14 +121,21 @@ check_app() {
     openssl rand "$size" > "$upload"
     status=$(curl_local -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:$web/state")
     [[ $status == 401 ]]
+    status=$(curl_local -sS -o /dev/null -w '%{http_code}' \
+        -H "Authorization: Bearer ${password}0" "http://127.0.0.1:$web/state")
+    [[ $status == 401 ]]
     curl_local -fsS -i -X OPTIONS "http://127.0.0.1:$web/state" |
         grep -qi 'Access-Control-Allow-Origin: https://example.test'
     if [[ $previous == yes ]]; then
         curl_local -fsS -H "Authorization: Bearer $password" "http://127.0.0.1:$web/state" > "$work/download"
         cmp "$work/payload" "$work/download"
     fi
-    curl_local -fsS -H "Authorization: Bearer $password" -T "$upload" "http://127.0.0.1:$web/state"
-    curl_local -fsS -H "Authorization: Bearer $password" "http://127.0.0.1:$web/state" > "$work/download"
+    status=$(curl_local -sS -o /dev/null -w '%{http_code}' -H "authorization: Bearer $password" \
+        -T "$upload" "http://127.0.0.1:$web/state")
+    [[ $status == 204 ]]
+    status=$(curl_local -sS -o "$work/download" -w '%{http_code}' \
+        -H "aUtHoRiZaTiOn: Bearer $password" "http://127.0.0.1:$web/state")
+    [[ $status == 200 ]]
     cmp "$upload" "$work/download"
     curl_local -fsS -I -H "Authorization: Bearer $password" "http://127.0.0.1:$web/state" |
         tr -d '\r' | grep -iqx "Content-Length: $size"
@@ -135,9 +148,6 @@ check_app() {
     ssh_client client host write "$work/sftp.bin" "$upload"
     ssh_client client host read "$work/sftp.bin" "$upload"
     local ftp_url="ftp://127.0.0.1:$ftp/object"
-    if curl_local -fsS --user transfer:wrong "$ftp_url" >/dev/null 2>&1; then
-        echo 'Accepted wrong FTP password' >&2; exit 1
-    fi
     if [[ $previous == yes ]]; then
         curl_local -fsS --user "transfer:$password" "$ftp_url" > "$work/download"
         cmp "$work/payload" "$work/download"
@@ -145,18 +155,30 @@ check_app() {
     curl_local -fsS --user "transfer:$password" -T "$upload" "$ftp_url"
     curl_local -fsS --user "transfer:$password" "$ftp_url" > "$work/download"
     cmp "$upload" "$work/download"
+    local ftp_exit=0 ftp_reply
+    ftp_reply=$(curl_local -s -o /dev/null -w '%{response_code}' --user transfer:wrong "$ftp_url") || ftp_exit=$?
+    if [[ $ftp_exit != 67 || $ftp_reply != 530 ]]; then
+        echo "Expected FTP authentication denial (530), got reply $ftp_reply and curl exit $ftp_exit" >&2
+        exit 1
+    fi
     mv -- "$upload" "$work/payload"
 }
 product_for_port() {
-    awk -v needle="portid=\"$1\"" -v active="$3" '
-        /<port protocol="tcp"/ {selected=index($0, needle)>0}
-        selected && /<state state="open"/ {open=1}
-        selected && /<service / {
-            if (!open || (active == "active" && !index($0, "method=\"probed\""))) exit 1
-            found=1; print; exit
+    [[ -s "$work/$2.xml" ]] || { echo "Empty or missing $2.xml" >&2; return 1; }
+    PORT_ID="$1" perl -0777 -ne '
+        die "Incomplete scan in $ARGV\n"
+            unless m{<runstats>\s*<finished\b[^>]*\bexit="success"[^>]*>.*?</runstats>\s*</nmaprun>\s*$}s;
+        my @ports = m{<port protocol="tcp" portid="\Q$ENV{PORT_ID}\E">(.*?)</port>}sg;
+        die "Missing or ambiguous open TCP port $ENV{PORT_ID} in $ARGV\n"
+            unless @ports == 1 && $ports[0] =~ /<state state="open"/;
+        # Nmap may legitimately omit the service or report only a table lookup.
+        if ($ports[0] =~ /<service\b([^>]*)>/) {
+            my $service = $1;
+            die "Missing service method in $ARGV\n" unless $service =~ /\bmethod="(probed|table)"/;
+            my $method = $1;
+            print "$1\n" if $method eq "probed" && $service =~ /\bproduct="([^"]*)"/;
         }
-        END {if (!found) exit 1}
-    ' "$work/$2.xml" | sed -n 's/.*product="\([^"]*\)".*/\1/p'
+    ' "$work/$2.xml"
 }
 fragmented_sip() {
     exec 9<> "/dev/tcp/127.0.0.1/$web"
@@ -168,6 +190,23 @@ fragmented_sip() {
     exec 9>&-
     printf 'HTTP/1.0 200 OK\r\nAllow: OPTIONS, GET, HEAD, POST\r\nContent-Length: 0\r\nConnection: close\r\n\r\n' > "$work/expected-sip"
     cmp "$work/sip-response" "$work/expected-sip"
+}
+check_count() {
+    local report=$1 key=$2 expected=$3 actual
+    # Only consume the packaged checker's structured output from this Nmap invocation.
+    actual=$(COUNT_KEY="$key" perl -0777 -ne '
+        while (m{<script\b[^>]*\bid="service-camouflage-check"[^>]*>(.*?)</script>}sg) {
+            my $body = $1;
+            my ($summary, $ports) = split /<table key="ports">/, $body, 2;
+            die "No completed port comparison in $ARGV\n" unless defined $ports
+                && $summary =~ m{<elem key="status">compared</elem>};
+            while ($summary =~ m{<elem key="\Q$ENV{COUNT_KEY}\E">([0-9]+)</elem>}g) { print "$1\n" }
+        }' "$work/$report.xml")
+    [[ $actual =~ ^[0-9]+$ ]] || { echo "$report: missing or ambiguous $key" >&2; return 1; }
+    printf '%s\t%s\t%s\n' "$report" "$key" "$actual" >> "$work/observations.tsv"
+    if [[ $actual != "$expected" ]]; then
+        record_mismatch "$report: $key=$actual, expected $expected"
+    fi
 }
 for condition in direct passthrough active restored; do
     mode=normal
@@ -192,6 +231,7 @@ for condition in direct passthrough active restored; do
     previous=yes
     [[ $condition == direct ]] && previous=no
     check_app "$previous" 65536
+    printf '%s\tapplication_before\tpass\n' "$condition" >> "$work/observations.tsv"
     check_args=()
     if [[ $condition == active || $condition == restored ]]; then
         check_args=(--script "$verifier" --script-args 'service-camouflage-check.live=1,service-camouflage-check.normal=passthrough.xml')
@@ -201,12 +241,13 @@ for condition in direct passthrough active restored; do
     if [[ $condition == active || $condition == restored ]]; then
         observed=0
         [[ $condition != active ]] || observed=3
-        grep -Fq "<elem key=\"observed_ports\">$observed</elem>" "$work/$condition.xml"
+        check_count "$condition" observed_ports "$observed"
     fi
-    http_product=$(product_for_port "$web" "$condition" "$mode")
-    ssh_product=$(product_for_port "$ssh" "$condition" "$mode")
-    ftp_product=$(product_for_port "$ftp" "$condition" "$mode")
+    http_product=$(product_for_port "$web" "$condition")
+    ssh_product=$(product_for_port "$ssh" "$condition")
+    ftp_product=$(product_for_port "$ftp" "$condition")
     check_app yes 1021
+    printf '%s\tapplication_after\tpass\n' "$condition" >> "$work/observations.tsv"
     if [[ $condition == active ]]; then
         fragmented_sip
         if [[ -n $banner_script ]]; then
@@ -218,25 +259,35 @@ for condition in direct passthrough active restored; do
                 sed 's/<elem key="verdict">//' > "$work/banner-pr-verdict.txt"
             [[ -s "$work/banner-pr-verdict.txt" ]]
         fi
-        [[ $http_product == 'Dionaea Honeypot httpd' &&
-           $ssh_product == 'SSHTroll ssh honeypot' &&
-           $ftp_product == 'Dionaea honeypot ftpd' ]]
+        if [[ $http_product != 'Dionaea Honeypot httpd' ||
+              $ssh_product != 'SSHTroll ssh honeypot' ||
+              $ftp_product != 'Dionaea honeypot ftpd' ]]; then
+            record_mismatch "$condition: one or more expected products missing (see summary.tsv)"
+        fi
     else
-        [[ $http_product != 'Dionaea Honeypot httpd' &&
-           $ssh_product != 'SSHTroll ssh honeypot' &&
-           $ftp_product != 'Dionaea honeypot ftpd' ]]
+        if [[ $http_product == 'Dionaea Honeypot httpd' ||
+              $ssh_product == 'SSHTroll ssh honeypot' ||
+              $ftp_product == 'Dionaea honeypot ftpd' ]]; then
+            record_mismatch "$condition: unexpected presentation in a control (see summary.tsv)"
+        fi
     fi
     printf '%s\t%s\t%s\t%s\tpass\n' "$condition" "$http_product" "$ssh_product" "$ftp_product" >> "$work/summary.tsv"
     printf '%s: %s | %s | %s\n' "$condition" "$http_product" "$ssh_product" "$ftp_product"
     stop_case
 done
-(cd "$work" && "$nmap" --datadir "$data" --unprivileged -n --script "$verifier" \
-    --script-args 'service-camouflage-check.normal=passthrough.xml,service-camouflage-check.active=active.xml,service-camouflage-check.restored=restored.xml' \
-    -oX presentation-check.xml > presentation-check.log)
-grep -Fq '<elem key="changed_ports">3</elem>' "$work/presentation-check.xml"
-direct_identity=$(awk -F '\t' '$1 == "direct" {print $2 FS $3 FS $4}' "$work/summary.tsv")
-restored_identity=$(awk -F '\t' '$1 == "restored" {print $2 FS $3 FS $4}' "$work/summary.tsv")
-[[ $direct_identity == "$restored_identity" ]]
+compare_captures() {
+    local baseline=$1 report=$2
+    (cd "$work" && "$nmap" --datadir "$data" --unprivileged -n --script "$verifier" \
+        --script-args "service-camouflage-check.normal=$baseline.xml,service-camouflage-check.active=active.xml,service-camouflage-check.restored=restored.xml" \
+        -oX "$report.xml" > "$report.log")
+    check_count "$report" changed_ports 3
+}
+compare_captures passthrough presentation-check
+compare_captures direct direct-presentation-check
 [[ $(sha256sum "$nmap" | cut -d' ' -f1) == "$nmap_hash" ]]
 [[ $(sha256sum "$data/nmap-service-probes" | cut -d' ' -f1) == 57cc029b3610a55124e35bf1cb4830010ecf19d678298bafbee2ed8482bb4239 ]]
+if (( measurement_failed )); then
+    echo "Measurement mismatch: $work/observations.tsv and $work/summary.tsv" >&2
+    exit 1
+fi
 echo "pass: $work/summary.tsv"

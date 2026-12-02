@@ -12,10 +12,10 @@ Debian 13 の `service-camouflage` は HTTP、SSH、FTP の実サービスに、
 
 ## インストール
 
-リポジトリの `camouflage/downloads/service-camouflage_1.0.2_amd64.deb` をダウンロードし、保存先で実行します。
+リポジトリの `camouflage/downloads/service-camouflage_1.0.3_amd64.deb` をダウンロードし、保存先で実行します。
 
 ```sh
-sudo apt install --no-remove ./service-camouflage_1.0.2_amd64.deb
+sudo apt install --no-remove ./service-camouflage_1.0.3_amd64.deb
 ```
 
 APT が HAProxy、ProFTPD、OpenSSH の SFTP サブシステムなどの依存を解決します。`--no-remove` はインストールに既存パッケージの削除が必要な場合に停止します。このパッケージの設定は明示的に有効化します。依存先を新規インストールする場合のデーモン起動は、ディストリビューションのサービス管理設定に従います。
@@ -120,6 +120,21 @@ PATH="$PATH:/usr/sbin" bash camouflage/native/tests/verify.sh \
 ```
 
 `summary.tsv` にサービス別の製品名とアプリケーション検査結果を保存します。HTTP・SFTP・FTP には各段階で異なる内容を送信し、65,536 バイトのファイルを 1,021 バイトで上書きした後の内容と長さ、および次の段階に移った後の内容を照合します。
+
+### 修正前後を繰り返し比較する
+
+パッケージを検証する端末で次を実行すると、直接接続・偽装無効・有効・解除後を順番に3周測定します。各周は新しいループバックのポートとテスト用の鍵で開始し、その周の4段階では同じポート、鍵、保存データを使います。
+
+```sh
+PATH="$PATH:/usr/sbin" bash camouflage/native/tests/repeat.sh \
+  3 /usr "$HOME/service-camouflage-series-before" "$(command -v nmap)" "$PWD"
+```
+
+`rounds.tsv` には各周の合否、アプリケーション検査が通った回数（各段階のスキャン前後で計8回）、偽装有効時と解除後の検出ポート数が残ります。期待値は順に **8、3、0** です。最後の2列は、偽装無効・直接接続のそれぞれを基準にして、3段階の比較で確認できた変化の数です。両方が 3 なら、3サービスとも設定を戻すと元の表示に復帰しています。
+
+未測定の検出値は `NA` と表示します。失敗した周はそのまま保存し、残りの周も実行します。原因を追うときは該当する `round-N.log` と `round-N/observations.tsv`、スキャン XML を確認してください。各周のディレクトリには試験用の鍵と認証情報も含まれます。
+
+修正後は同じ検査・同じ周数で、別の新規ディレクトリに結果を保存して比較します。`inputs.sha256` に Nmap 本体、プローブデータベース、判定スクリプト、パッケージ内のプロファイルと検査コードのハッシュが残ります。各周の前後でこれらのファイルが変わった場合は停止します。
 
 ## 3サービスの判定を読む
 

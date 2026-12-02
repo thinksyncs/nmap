@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -34,6 +35,18 @@ static int local_port(int fd) {
     return ntohs(address.sin_port);
 }
 
+static int valid_bearer(const char *value, const char *token) {
+    if (!value) return 0;
+    value += strspn(value, " \t");
+    if (strncasecmp(value, "Bearer ", 7) != 0) return 0;
+    value += 6;
+    value += strspn(value, " ");
+    size_t length = strcspn(value, " \t");
+    const char *tail = value + length;
+    return length == strlen(token) && memcmp(value, token, length) == 0 &&
+           tail[strspn(tail, " \t")] == '\0';
+}
+
 static void serve(int fd, const char *token, const char *state_path) {
     if (listen(fd, 16) != 0) exit(1);
     printf("%d\n", local_port(fd));
@@ -58,19 +71,33 @@ static void serve(int fd, const char *token, const char *state_path) {
         char *body_start = strstr(request, "\r\n\r\n");
         if (!body_start) {close(client); continue;}
         body_start += 4;
+        char *line_end = strstr(request, "\r\n");
+        *line_end = '\0';
+        const char *authorization = NULL;
+        const char *content_length = NULL;
+        for (char *line = line_end + 2; line < body_start - 2; line = line_end + 2) {
+            line_end = strstr(line, "\r\n");
+            *line_end = '\0';
+            char *colon = strchr(line, ':');
+            if (!colon) continue;
+            *colon = '\0';
+            if (strcasecmp(line, "Authorization") == 0) {
+                /* Authorization carries a single set of credentials. */
+                authorization = authorization ? "" : colon + 1;
+            } else if (!content_length && strcasecmp(line, "Content-Length") == 0) {
+                content_length = colon + 1;
+            }
+        }
         int head = strncmp(request, "HEAD ", 5) == 0;
         int put = strncmp(request, "PUT ", 4) == 0;
         int options = strncmp(request, "OPTIONS ", 8) == 0;
         int state = strstr(request, " /state ") != NULL;
-        char authorization[256];
-        snprintf(authorization, sizeof(authorization), "Authorization: Bearer %s", token);
-        int authorized = strstr(request, authorization) != NULL;
+        int authorized = valid_bearer(authorization, token);
         int code = state && !options && !authorized ? 401 : options || put ? 204 : 200;
         size_t length = 0;
         char content[65536];
         if (state && authorized && put) {
-            char *header = strcasestr(request, "Content-Length:");
-            unsigned long declared = header ? strtoul(header + 15, NULL, 10) : 0;
+            unsigned long declared = content_length ? strtoul(content_length, NULL, 10) : 0;
             if (declared > sizeof(content)) code = 413;
             else {
                 size_t received = size - (size_t)(body_start - request);
