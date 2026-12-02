@@ -12,6 +12,7 @@ data=$(realpath "$4")
 banner_script=
 if (( $# == 5 )); then banner_script=$(realpath "$5"); fi
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+source "$source_dir/proftpd-fixture.sh"
 mkdir -m 700 -- "$work"
 work=$(realpath "$work")
 cc -Wall -Wextra -Werror -O2 "$source_dir/http-fixture.c" -o "$work/http-fixture"
@@ -39,11 +40,7 @@ perl "$source_dir/http-forwarding.pl" "$http_service"
 "$prefix/lib/service-camouflage/dropbearkey" -y -f "$work/keys/hostkey" |
     awk '$1 == "ssh-ed25519" {print $2}' | base64 -d > "$work/host.blob"
 openssl rand 256 > "$work/wrong.blob"
-mkdir "$work/ftp-home"
-hash=$(printf '%s' "$password" | openssl passwd -6 -stdin)
-printf 'transfer:%s:%s:%s:FTP:%s:/bin/sh\n' "$hash" "$(id -u)" "$(id -g)" "$work/ftp-home" > "$work/users"
-printf '%s:x:%s:transfer\n' "$group" "$(id -g)" > "$work/groups"
-chmod 600 "$work/users" "$work/groups"
+create_ftp_account "$work" "$password"
 if [[ $(sha256sum "$data/nmap-service-probes" | cut -d' ' -f1) != 57cc029b3610a55124e35bf1cb4830010ecf19d678298bafbee2ed8482bb4239 ]]; then
     echo 'Unexpected Nmap probe database' >&2; exit 1
 fi
@@ -73,41 +70,6 @@ wait_port() {
     done
     echo "Listener unavailable on port $port" >&2
     exit 1
-}
-ftp_config() {
-    local active=$1
-    cat > "$work/proftpd.conf" <<EOF
-ModulePath "${TEST_PROFTPD_MODULES:-/usr/lib/proftpd}"
-LoadModule mod_xfer.c
-ServerName LocalFTP
-ServerType standalone
-DefaultAddress 127.0.0.1
-SocketBindTight on
-UseIPv6 off
-UseReverseDNS off
-Port $ftp
-User $user
-Group $group
-AuthOrder mod_auth_file.c
-AuthUserFile "$work/users"
-AuthGroupFile "$work/groups"
-RequireValidShell off
-UseFtpUsers off
-AuthPAM off
-WtmpLog off
-TransferLog none
-ControlsEngine off
-CapabilitiesEngine off
-SystemLog "$work/proftpd.log"
-PidFile "$work/proftpd.pid"
-ScoreboardFile "$work/scoreboard"
-AllowOverwrite on
-EOF
-    if [[ $active != direct ]]; then
-        "$prefix/bin/service-camouflage-ftp" "$active" "$work/ftp-presentation"
-        printf 'Include "%s/ftp-presentation/presentation.conf"\n' "$work" >> "$work/proftpd.conf"
-    fi
-    printf 'ServerIdent on\n' >> "$work/proftpd.conf"
 }
 ssh_client() {
     "$work/ssh-exec" "$ssh" "$user" "$work/$1.pub" "$work/$1" "$work/$2.blob" "${@:3}"
@@ -223,7 +185,9 @@ for condition in direct passthrough active restored; do
     fi
     "$ssh_service" "$mode" "127.0.0.1:$ssh" > "$work/$condition-ssh.log" 2>&1 &
     ssh_pid=$!
-    if [[ $condition == direct ]]; then ftp_config direct; else ftp_config "$mode"; fi
+    ftp_mode=$mode
+    [[ $condition != direct ]] || ftp_mode=direct
+    write_ftp_config "$work" "$ftp" "$prefix/bin/service-camouflage-ftp" "$ftp_mode"
     proftpd -n -c "$work/proftpd.conf" > "$work/$condition-ftp.log" 2>&1 &
     ftp_pid=$!
     wait_port "$ssh_pid" "$ssh"

@@ -17,8 +17,11 @@ inputs=(
     "$nmap" "$data/nmap-service-probes" "$prefix/share/service-camouflage/service-camouflage-check.nse"
     "$prefix"/bin/service-camouflage-{http,ssh,ftp} "$prefix"/lib/service-camouflage/{dropbear,dropbearkey}
     "$prefix"/share/service-camouflage/{haproxy.cfg,http.lua,dionaea_sip.lua,proftpd.conf,proftpd-normal.conf}
-    "$tests"/{verify.sh,http-fixture.c,ssh-exec.c,http-forwarding.pl,ssh-init.sh,ftp-profile.sh}
+    "$tests"/{verify.sh,http-fixture.c,ssh-exec.c,http-forwarding.pl,ssh-init.sh,ftp-profile.sh,proftpd-fixture.sh}
 )
+if [[ -f $prefix/share/service-camouflage/proftpd-nepenthes.conf ]]; then
+    inputs+=("$prefix/share/service-camouflage/proftpd-nepenthes.conf")
+fi
 sha256sum -- "${inputs[@]}" > "$results/inputs.sha256"
 summary="$results/rounds.tsv"
 printf 'round\tresult\texit_code\tapp_checks_passed_of_8\tactive_observed\trestored_observed\tconfirmed_vs_passthrough\tconfirmed_vs_direct\n' > "$summary"

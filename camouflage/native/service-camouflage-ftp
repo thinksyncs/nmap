@@ -2,7 +2,7 @@
 # Select the include used by one ProFTPD server or VirtualHost.
 set -eu
 if [ "$#" -ne 2 ]; then
-    echo 'Usage: service-camouflage-ftp {normal|active} DIRECTORY' >&2
+    echo 'Usage: service-camouflage-ftp {normal|active|nepenthes} DIRECTORY' >&2
     exit 2
 fi
 prefix=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
@@ -10,7 +10,8 @@ share="$prefix/share/service-camouflage"
 case "$1" in
     normal) profile="$share/proftpd-normal.conf" ;;
     active) profile="$share/proftpd.conf" ;;
-    *) echo 'Usage: service-camouflage-ftp {normal|active} DIRECTORY' >&2; exit 2 ;;
+    nepenthes) profile="$share/proftpd-nepenthes.conf" ;;
+    *) echo 'Usage: service-camouflage-ftp {normal|active|nepenthes} DIRECTORY' >&2; exit 2 ;;
 esac
 [ -r "$profile" ] || { echo "Missing FTP profile: $profile" >&2; exit 1; }
 directory=${2%/}
@@ -38,7 +39,7 @@ if [ "$(stat -c %u -- "$link")" != "$(id -u)" ]; then
 fi
 [ "$current" != "$profile" ] || exit 0
 case "$current" in
-    "$share/proftpd-normal.conf"|"$share/proftpd.conf") ;;
+    "$share/proftpd-normal.conf"|"$share/proftpd.conf"|"$share/proftpd-nepenthes.conf") ;;
     *) echo "Unmanaged link: $directory/$link" >&2; exit 1 ;;
 esac
 # Rename on the same filesystem so a concurrent configuration read sees one

@@ -9,10 +9,15 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 dir="$work/virtual host"
 link="$dir/presentation.conf"
-for mode in normal active normal; do
+set -- normal active
+if [ -f "$share/proftpd-nepenthes.conf" ]; then set -- "$@" nepenthes; fi
+for mode in "$@" normal; do
     "$switch" "$mode" "$dir"
-    expected="$share/proftpd.conf"
-    [ "$mode" = normal ] && expected="$share/proftpd-normal.conf"
+    case "$mode" in
+        normal) expected="$share/proftpd-normal.conf" ;;
+        active) expected="$share/proftpd.conf" ;;
+        nepenthes) expected="$share/proftpd-nepenthes.conf" ;;
+    esac
     [ "$(readlink -- "$link")" = "$expected" ]
     inode=$(stat -c %i -- "$link")
     "$switch" "$mode" "$dir"

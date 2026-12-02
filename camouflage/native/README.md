@@ -2,7 +2,7 @@
 
 Debian 13 の `service-camouflage` は HTTP、SSH、FTP の実サービスに、それぞれ honeypot と同じ識別情報を持たせます。配布形式は amd64 用の `.deb` です。ビルド、実行、検証に Python、JavaScript、Rust は使いません。
 
-現在実装したのは、3サービスの**特定の識別・プローブ応答**です。SSH は SSHTroll の識別文字列、FTP は Dionaea の 220 応答、HTTP は Dionaea に一致する SIP OPTIONS 応答を使います。実際の SSHTroll や Dionaea が提供する全機能を再現する仕様ではありません。固定した Nmap の判定と、通常のアプリケーション機能が共存することを確認しています。
+現在実装したのは、3サービスの**特定の識別・プローブ応答**です。SSH は SSHTroll の識別文字列、FTP は Dionaea または Nepenthes の 220 応答、HTTP は Dionaea に一致する SIP OPTIONS 応答を使います。実際の SSHTroll や Dionaea が提供する全機能を再現する仕様ではありません。固定した Nmap の判定と、通常のアプリケーション機能が共存することを確認しています。
 
 | 接続先 | 構成 | アプリケーションを担当するもの |
 | --- | --- | --- |
@@ -12,10 +12,10 @@ Debian 13 の `service-camouflage` は HTTP、SSH、FTP の実サービスに、
 
 ## インストール
 
-リポジトリの `camouflage/downloads/service-camouflage_1.0.3_amd64.deb` をダウンロードし、保存先で実行します。
+リポジトリの `camouflage/downloads/service-camouflage_1.1.0_amd64.deb` をダウンロードし、保存先で実行します。
 
 ```sh
-sudo apt install --no-remove ./service-camouflage_1.0.3_amd64.deb
+sudo apt install --no-remove ./service-camouflage_1.1.0_amd64.deb
 ```
 
 APT が HAProxy、ProFTPD、OpenSSH の SFTP サブシステムなどの依存を解決します。`--no-remove` はインストールに既存パッケージの削除が必要な場合に停止します。このパッケージの設定は明示的に有効化します。依存先を新規インストールする場合のデーモン起動は、ディストリビューションのサービス管理設定に従います。
@@ -88,6 +88,35 @@ sudo proftpd -t && sudo systemctl reload proftpd
 ```
 
 新しい接続には `220 Welcome to the ftp service` が返ります。元の挨拶に戻すときは `active` を `normal` に替えて同じ手順を実行します。ProFTPD 1.3.8c の2つの仮想ホストで、対象だけが切り替わり、既に認証済みの接続は再読み込み後も転送を続けられることを確認しました。対象は平文 FTP です。
+
+### Rapid7 Recog での製品判定
+
+`nepenthes` は、Nepenthes 0.2.2 の FTP モジュールが接続直後に返した挨拶を、対象の仮想ホストで使う設定です。`active` は Dionaea、`normal` はサイト自身の設定を選びます。前節の `Include` を設定済みのホストでは次のように切り替えます。[元の FTP 実装](https://github.com/honeypotarchive/nepenthes/blob/b8d8a4a841964145e8a000b123804d470fa2f28d/modules/vuln-ftpd/vuln-ftpd.cpp#L181-L182)
+
+```sh
+sudo service-camouflage-ftp nepenthes /etc/proftpd/shop-presentation
+sudo proftpd -t && sudo systemctl reload proftpd
+```
+
+同じループバックポートで、Nmap を使わずに採取した FTP の応答を Rapid7 Recog 3.1.38 の公式辞書に入力しました。辞書が対象とするのは FTP の数値応答コードに続くメッセージです。[固定した FTP 辞書](https://github.com/rapid7/recog/blob/f1191e24332c51d6a3d98457f64fba8dec340784/xml/ftp_banners.xml#L3-L6)
+
+| FTP の設定 | 応答本文に対する Recog の判定 | ログイン・64 KiB の送受信 |
+| --- | --- | --- |
+| 通常 | ProFTPD | 成功 |
+| Dionaea (`active`) | 一致なし | 成功 |
+| Nepenthes | **Nepenthes honeypot** | 成功 |
+| 通常に復元 | ProFTPD | 成功 |
+
+対照として、`220` を含む行全体を同じ辞書に渡すと4段階とも一致しませんでした。HTTP の `Server` ヘッダーと SSH の識別文字列も、それぞれの公式辞書で別に確認しました。通常の SSH は Dropbear と判定され、偽装有効時の SSHTroll は一致なしでした。HTTP の参照バックエンドは有効・無効とも同じ `Server` ヘッダーを返し、どちらも一致なしでした。
+
+再現にはテスト用の `recog_match`（Ruby gem `recog` 3.1.38）、固定した `ftp_banners.xml`、curl、Perl の Net::FTP、jq、ProFTPD と OpenSSL を使います。Recog は検証する端末で実行します。次の例では、ダウンロードした辞書がカレントディレクトリにあります。
+
+```sh
+PATH="$PATH:/usr/sbin" bash camouflage/native/tests/ftp-recog.sh \
+  /usr "$HOME/ftp-recog-check" "$(command -v recog_match)" "$PWD/ftp_banners.xml"
+```
+
+`recognition.tsv` に応答本文・応答行の判定と照合エラー、`transfers.tsv` に実際の転送サイズと SHA-256 が残ります。サーバーの通常動作と製品判定を個別に確認できます。
 
 ## 検証した範囲
 
