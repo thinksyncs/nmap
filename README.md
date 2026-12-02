@@ -38,9 +38,11 @@ Version 1.2.0 adds an optional Express Honeypot `robots.txt` for a site's
 document root and a `mockssh` identity for the authenticated SSH endpoint.
 In two loopback runs, honeydet 1.7.0 reported `IsHoneypot: true` only while
 each option was enabled, using its published rule for that file or greeting.
-Stock Rapid7 Recog identified the web server as WEBrick throughout and
-returned no match for the MockSSH greeting. After removing the HTTP file,
-check the public URL for a cached copy. [Settings](camouflage/native/README.md#http-ssh-independent-results) · [Download the measured responses and detector output](camouflage/downloads/service-camouflage_1.2.0_measurements.zip).
+We supplied the HTTP `Server` header value and the SSH identification to stock Rapid7 Recog.
+Across both runs, its full set of matches contained only WEBrick for HTTP and
+no entry for the active MockSSH greeting. [Recog inputs, results and offline replay](camouflage/native/README.md#recog-replay).
+
+After removing the HTTP file, check the public URL for a cached copy. [Settings](camouflage/native/README.md#http-ssh-independent-results) · [Download the measured responses and detector output](camouflage/downloads/service-camouflage_1.2.0_measurements.zip).
 
 ## Earlier HTTP and SSH reference demos
 

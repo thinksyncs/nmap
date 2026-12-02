@@ -127,7 +127,7 @@ sudo proftpd -t && sudo systemctl reload proftpd
 | Nepenthes | **Nepenthes honeypot** | 成功 |
 | 通常に復元 | ProFTPD | 成功 |
 
-対照として、`220` を含む行全体を同じ辞書に渡すと4段階とも一致しませんでした。HTTP の `Server` ヘッダーと SSH の識別文字列も、それぞれの公式辞書で別に確認しました。通常の SSH は Dropbear と判定され、偽装有効時の SSHTroll は一致なしでした。HTTP の参照バックエンドは有効・無効とも同じ `Server` ヘッダーを返し、どちらも一致なしでした。
+対照として、`220` を含む行全体を同じ辞書に渡すと4段階とも一致しませんでした。以前の 1.1.0 試験で使った HTTP の参照バックエンドは、有効・無効ともに `Server: legitimate-service` を返し、Recog はどちらも一致なしでした。同じ試験で SSH は通常時に Dropbear と識別され、SSHTroll 有効時は一致なしでした。以下の 1.2.0 試験では HTTP に WEBrick、SSH の有効時に MockSSH の識別文字列を使っています。
 
 再現にはテスト用の `recog_match`（Ruby gem `recog` 3.1.38）、固定した `ftp_banners.xml`、curl、Perl の Net::FTP、jq、ProFTPD と OpenSSL を使います。Recog は検証する端末で実行します。次の例では、ダウンロードした辞書がカレントディレクトリにあります。
 
@@ -151,7 +151,29 @@ PATH="$PATH:/usr/sbin" bash camouflage/native/tests/ftp-recog.sh \
 
 HTTP のトップページは全段階で同じ内容を返しました。HTTP の陽性は `/robots.txt` を調べたときの結果です。SSH のアプリケーション検査では、同じホスト鍵でコマンドを実行し、未知の鍵を拒否し、MockSSH の識別を有効にした状態で 64 KiB の SFTP 転送内容を照合しました。
 
-同じ通信を Rapid7 Recog 3.1.38 でも照合しました。HTTP の `Server` ヘッダーは全段階で `WEBrick 1.9.1`、SSH は通常と復元時に `Dropbear SSH 2026.94`、MockSSH 有効時は一致なしでした。固定辞書で honeypot 製品を明示的に返す項目は FTP と X.509 証明書にあり、今回の平文 HTTP と SSH は Recog での陽性を達成していません。[固定した Recog 辞書](https://github.com/rapid7/recog/tree/f1191e24332c51d6a3d98457f64fba8dec340784/xml)
+<a id="recog-replay"></a>
+
+### Recog 3.1.38 がこの結果を返した理由
+
+honeydet の試験と同じポート・設定で HTTP と SSH に別途接続し、保存した応答から各辞書が指定する値を取り出しました。配布版で採取した2周・計12件を公式 CLI の `--multi-match` で再照合し、該当する規則をすべて確認しました。
+
+| 対象 | Recog に渡した値 | 各回の照合結果 |
+| --- | --- | --- |
+| HTTP・全段階 | `WEBrick/1.9.1 (Ruby/3.3.8/2025-04-09)` | `WEBrick default setup` の1件。製品は WEBrick、バージョンは 1.9.1 |
+| SSH・通常と復元後 | `dropbear_2026.94` | Dropbear の規則1件。製品は Dropbear SSH、バージョンは 2026.94 |
+| SSH・MockSSH 有効時 | `OpenSSH_Mock MockSSH.py` | 0件。CLI の出力は `match_failure: true` |
+
+HTTP の `http_servers.xml` が読むのは `Server` ヘッダーの値です。WEBrick の規則は先頭の `WEBrick/` に続く数字から版を読み取ります。公開した `/robots.txt` の本文はこの辞書の入力に入りません。SSH は検証側で識別行から `SSH-2.0-` と行末を除き、コメントを含む残りの文字列を `ssh_banners.xml` に渡しました。MockSSH の識別文字列はどの規則にも一致しませんでした。[HTTP の規則](https://github.com/rapid7/recog/blob/f1191e24332c51d6a3d98457f64fba8dec340784/xml/http_servers.xml#L3008-L3015) · [SSH の入力仕様](https://github.com/rapid7/recog/blob/f1191e24332c51d6a3d98457f64fba8dec340784/xml/ssh_banners.xml#L2-L7) · [Dropbear の規則](https://github.com/rapid7/recog/blob/f1191e24332c51d6a3d98457f64fba8dec340784/xml/ssh_banners.xml#L2096-L2105)
+
+固定版で `Nepenthes honeypot` を返す規則は FTP バナーと X.509 証明書用です。今回の HTTP のヘッダーと SSH の識別行を受け取る辞書には、対象の honeypot 製品を返す規則がありません。平文 HTTP・SSH に対する Recog の honeypot 判定は未達です。[FTP の規則](https://github.com/rapid7/recog/blob/f1191e24332c51d6a3d98457f64fba8dec340784/xml/ftp_banners.xml#L601-L606) · [証明書の規則](https://github.com/rapid7/recog/blob/f1191e24332c51d6a3d98457f64fba8dec340784/xml/x509_subjects.xml#L129-L134)
+
+各回の入力・一致数・製品名は測定 ZIP の `recog-replay.tsv` で確認できます。手元で再照合するには、Recog 3.1.38、Bash、unzip、Perl、jq と GNU coreutils のある環境で、リポジトリルートから次を実行します。スクリプトは ZIP 内の元の HTTP ヘッダーと SSH 識別行を読み、保存した JSON と照合します。[測定 ZIP](../downloads/service-camouflage_1.2.0_measurements.zip)
+
+```sh
+recog_dir=$(ruby -rrubygems -e 'puts Gem::Specification.find_by_name("recog", "3.1.38").full_gem_path')
+RUBYLIB="$recog_dir/lib" bash camouflage/native/tests/replay-http-ssh-recog.sh \
+  "$recog_dir/recog/bin/recog_match" "$recog_dir/recog/xml"
+```
 
 ## 検証した範囲
 
