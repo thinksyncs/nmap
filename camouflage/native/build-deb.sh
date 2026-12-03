@@ -3,7 +3,7 @@
 set -eu
 umask 022
 src=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-version=1.5.0
+version=1.6.0
 out=$(realpath -m "${1:-.}")
 if [ -n "${DROPBEAR_TARBALL:-}" ]; then DROPBEAR_TARBALL=$(realpath "$DROPBEAR_TARBALL"); fi
 mkdir -p "$out"
@@ -44,7 +44,10 @@ for binary in dropbear dropbearkey; do
     fi
 done
 install -m755 "$src/service-camouflage-ssh" "$src/service-camouflage-sshd" "$src/service-camouflage-http" "$src/service-camouflage-ftp" "$root/usr/bin/"
+install -m755 "$src/service-camouflage-http-profile" "$root/usr/bin/"
+install -D -m644 "$src/service-camouflage-http@.service" "$root/usr/lib/systemd/user/service-camouflage-http@.service"
 install -m644 "$src/haproxy.cfg" "$src/http.lua" "$src/proftpd.conf" "$src/proftpd-normal.conf" "$src/proftpd-nepenthes.conf" "$src/../lua/dionaea_sip.lua" "$share/"
+(cd "$share" && sha256sum -- proftpd-normal.conf proftpd.conf proftpd-nepenthes.conf > ftp-profiles.sha256)
 install -m644 "$src/express-robots.txt" "$share/"
 install -d "$share/origins"
 install -m644 "$src/origins/server-software.txt" "$src/origins/webrick-honeyd.rb" "$src/origins/openssh-honeypot.conf" "$share/origins/"

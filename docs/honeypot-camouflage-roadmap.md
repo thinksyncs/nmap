@@ -35,6 +35,14 @@ to report OpenSSH and Recog returned no product across all four measurements.
 A positive honeypot classification on that existing daemon remains open.
 [Native package and measurement reports](../camouflage/native/README.md)
 
+Release 1.6.0 added per-listener selection and read-only worker status for the
+HTTP relay, and an on-disk status check for ProFTPD. The relay finished an
+authenticated upload already in flight at reload. A logged-in FTP client
+stayed connected across three reloads and downloaded the updated file after
+each change. The release reports include the previous identity on new
+connections made after selection but before reload, as well as the active and
+restored identities. [1.6.0 operating measurements](../camouflage/downloads/service-camouflage_1.6.0_operations.zip)
+
 ### Recovered starting point
 
 The original `honeypot-signals-v0.1.0.zip` is preserved unchanged in

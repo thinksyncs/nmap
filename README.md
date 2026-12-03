@@ -4,20 +4,89 @@ The native Linux package lets HTTP, SSH and FTP services present themselves
 as honeypots while serving clients. HAProxy forwards HTTP to your application.
 Existing OpenSSH servers can add a comment to their greeting, and the package
 also provides a separate Dropbear endpoint for commands and SFTP. A ProFTPD
-configuration changes the FTP greeting. The
-package includes optional origin settings for existing WEBrick and lighttpd
-sites. Its runtime has no Python, JavaScript or Rust
-dependency. [Supported signals and limits](camouflage/native/README.md).
+configuration changes the FTP greeting. The package includes optional origin
+settings for existing WEBrick and lighttpd sites. Its runtime has no Python,
+JavaScript or Rust dependency. [Supported signals and limits](camouflage/native/README.md).
 
 ## Install the native Linux package
 
 Download the Debian 13 amd64 package and run this in the download directory.
 
 ```sh
-sudo apt install --no-remove ./service-camouflage_1.5.0_amd64.deb
+sudo apt install --no-remove ./service-camouflage_1.6.0_amd64.deb
 ```
 
-Enable each profile on the intended listener. [Download the Debian package](camouflage/downloads/service-camouflage_1.5.0_amd64.deb) · [構成・設定・検証手順（日本語）](camouflage/native/README.md).
+Enable each profile on the intended listener. [Download the Debian package](camouflage/downloads/service-camouflage_1.6.0_amd64.deb) · [構成・設定・検証手順（日本語）](camouflage/native/README.md).
+
+## Switch profiles on running HTTP and FTP services
+
+**HTTP.** Version 1.6.0 includes a user systemd unit for an HAProxy relay.
+This example sets up a new instance called `site` and assumes your application
+already serves `127.0.0.1:18081`. Both ports are unprivileged.
+
+```sh
+instance="$HOME/.config/service-camouflage/http/site"
+mkdir -p -m 700 -- "$instance"
+(set -C; printf '%s\n' HTTP_LISTEN=127.0.0.1:18080 HTTP_BACKEND=127.0.0.1:18081 > "$instance/endpoints")
+service-camouflage-http-profile normal "$instance"
+systemctl --user daemon-reload
+systemctl --user start service-camouflage-http@site
+```
+
+Selecting a profile records it on disk. Check the running process separately,
+then reload the relay and verify the application through its public port.
+
+```sh
+service-camouflage-http-profile active "$instance"
+service-camouflage-http-profile status "$instance"
+systemctl --user reload service-camouflage-http@site
+service-camouflage-http-profile status "$instance"
+curl --noproxy '*' -sSI http://127.0.0.1:18080/health
+```
+
+`selected` is the requested profile and `loaded` is the one reported by the
+running relay. During reload it can briefly show the previous profile or
+`unavailable` while the worker cannot be queried. Check again until
+`loaded` matches `selected`.
+Use an application path that supports HEAD. With `active`, an
+ordinary HTTP request reaches your backend. Changes to WEBrick, lighttpd or
+the site's `robots.txt` each have their own activation and removal steps.
+To restore ordinary forwarding, select `normal` and reload again. Stop the
+instance with `systemctl --user stop service-camouflage-http@site` when you
+want to close this listener.
+
+**FTP.** On a ProFTPD site that already includes the managed presentation
+file ahead of its own `ServerIdent`, select the profile, check the on-disk
+state and reload the validated configuration.
+
+```sh
+ftp_dir=/etc/proftpd/shop-presentation
+sudo service-camouflage-ftp nepenthes "$ftp_dir"
+sudo service-camouflage-ftp status "$ftp_dir"
+sudo proftpd -t && sudo systemctl reload proftpd
+```
+
+Open a new FTP connection to the intended virtual host to read its `220`
+greeting. To restore the site's greeting, select `normal` and repeat the
+validation and reload. [HTTP setup](camouflage/native/README.md#http-operations) · [FTP setup](camouflage/native/README.md#ftp-operations) · [1.6.0 operational checks](camouflage/downloads/service-camouflage_1.6.0_operations.zip).
+
+In the 1.6.0 release tests, an authenticated HTTP upload completed on its
+original connection after the new worker took over. An FTP client kept its
+authenticated control connection across three ProFTPD reloads and read back
+each newly uploaded file. Stock Nmap 7.992SVN observed the following on new
+connections to the same port for each service.
+
+| Existing service | Normal | Active configuration | Restored |
+| --- | --- | --- | --- |
+| lighttpd 1.4.79 | lighttpd | Dionaea Honeypot httpd with the lighttpd origin profile and active relay together | lighttpd |
+| ProFTPD 1.3.8c | ProFTPD | Dionaea honeypot ftpd with `active`, Nepenthes HoneyTrap fake vulnerable ftpd with `nepenthes` | ProFTPD |
+| Debian OpenSSH | OpenSSH | OpenSSH with `honeypot` appended to the version text | OpenSSH |
+
+With the stock lighttpd origin, Nmap still identified lighttpd through the
+`active` relay. The `honeyd` relay produced the Honeyd HTTP header and Nmap
+reported HAProxy.
+The measurements ZIP contains the XML and the client observations for each
+transition, including selections made before a reload.
 
 ## Add a comment to an existing OpenSSH server
 

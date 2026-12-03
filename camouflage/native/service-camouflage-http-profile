@@ -1,0 +1,96 @@
+#!/usr/bin/perl
+use strict;
+use warnings;
+use Errno qw(ECONNREFUSED EEXIST ENOENT);
+use Fcntl qw(:DEFAULT :mode);
+use File::Temp qw(tempfile);
+use IO::Socket::UNIX;
+
+my ($action, $directory) = @ARGV;
+unless (@ARGV == 2 && $action =~ /\A(?:normal|active|honeyd|status)\z/) {
+    print STDERR "Usage: service-camouflage-http-profile {normal|active|honeyd|status} DIRECTORY\n";
+    exit 2;
+}
+
+sub selection {
+    my $file;
+    unless (sysopen($file, 'profile.map', O_RDONLY | O_NOFOLLOW | O_NONBLOCK)) {
+        return $! == ENOENT ? 'unset' : 'invalid';
+    }
+    my @info = stat($file);
+    return 'invalid' unless @info && S_ISREG($info[2]) && $info[4] == $> &&
+                            !($info[2] & 0022) && $info[7] <= 32;
+    my $n = sysread($file, my $line, 33);
+    return $1 if defined($n) && $n == $info[7] && $line =~ /\Aselection (normal|active|honeyd)\n\z/;
+    return 'invalid';
+}
+
+sub worker {
+    my @info = lstat('status.sock');
+    return ('unavailable', $! == ENOENT ? 'absent' : 'unavailable') unless @info;
+    return ('unavailable', 'conflict') unless S_ISSOCK($info[2]) && $info[4] == $> &&
+                                               ($info[2] & 0777) == 0600;
+    my ($loaded, $state) = ('unavailable', 'unavailable');
+    local $SIG{ALRM} = sub { die "worker status timeout\n" };
+    local $SIG{PIPE} = 'IGNORE';
+    eval {
+        alarm 2;
+        my $socket = IO::Socket::UNIX->new(Type => SOCK_STREAM, Peer => 'status.sock');
+        if (!$socket) {
+            $state = 'stale' if $! == ECONNREFUSED;
+        } else {
+            print {$socket} "GET /profile HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" or die "worker write: $!";
+            my $reply = '';
+            while (length($reply) < 1024) {
+                my $n = sysread($socket, my $part, 1024 - length($reply));
+                defined($n) or die "worker read: $!";
+                last unless $n;
+                $reply .= $part;
+            }
+            my ($head, $body) = split /\r\n\r\n/, $reply, 2;
+            if (length($reply) < 1024 && defined($body) && $body =~ /\A(?:normal|active|honeyd)\z/) {
+                my ($status, @fields) = split /\r\n/, $head;
+                my @lengths = grep { /\AContent-Length:/i } @fields;
+                if ($status =~ m{\AHTTP/1\.[01] 200 OK\z} &&
+                    !grep(/\ATransfer-Encoding:/i, @fields) && @lengths == 1 &&
+                    $lengths[0] =~ /\AContent-Length:[ \t]*([0-9]+)[ \t]*\z/i && $1 == length($body)) {
+                    ($loaded, $state) = ($body, 'ready');
+                }
+            }
+        }
+    };
+    alarm 0;
+    return ($loaded, $state);
+}
+
+die "A directory path is required\n" unless length $directory;
+$directory =~ s{/+\z}{};
+$directory = '/' unless length $directory;
+if (!lstat($directory) && $! == ENOENT) {
+    if ($action eq 'status') {
+        print "selected=unset\nloaded=unavailable\nsocket=absent\n";
+        exit 0;
+    }
+    mkdir($directory, 0700) || $! == EEXIST or die "Cannot create $directory: $!\n";
+}
+die "Expected a directory, not a symlink: $directory\n" if -l $directory;
+chdir $directory or die "Cannot open directory $directory: $!\n";
+my @dir = stat('.');
+my @root = stat('/');
+die "The filesystem root cannot be a listener directory\n"
+    if $action ne 'status' && $dir[0] == $root[0] && $dir[1] == $root[1];
+$dir[4] == $> && !($dir[2] & 0022) or die "Expected a caller-owned directory without group/other write access\n";
+my $selected = selection();
+if ($action ne 'status') {
+    die "Refusing to replace invalid or foreign profile.map\n" if $selected eq 'invalid';
+    if ($action ne $selected) {
+        my ($file, $name) = tempfile('.profile-XXXXXXXX', DIR => '.', UNLINK => 1);
+        print {$file} "selection $action\n" or die "Cannot write selection: $!\n";
+        close $file or die "Cannot finish selection: $!\n";
+        rename $name, 'profile.map' or die "Cannot install selection: $!\n";
+        $selected = $action;
+    }
+}
+my ($loaded, $state) = worker();
+print "selected=$selected\nloaded=$loaded\nsocket=$state\n";
+exit($selected eq 'invalid' ? 1 : 0);

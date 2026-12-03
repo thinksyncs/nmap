@@ -75,6 +75,7 @@ static void serve(int fd, const char *token, const char *state_path) {
         *line_end = '\0';
         const char *authorization = NULL;
         const char *content_length = NULL;
+        int expect_continue = 0;
         for (char *line = line_end + 2; line < body_start - 2; line = line_end + 2) {
             line_end = strstr(line, "\r\n");
             *line_end = '\0';
@@ -86,6 +87,9 @@ static void serve(int fd, const char *token, const char *state_path) {
                 authorization = authorization ? "" : colon + 1;
             } else if (!content_length && strcasecmp(line, "Content-Length") == 0) {
                 content_length = colon + 1;
+            } else if (strcasecmp(line, "Expect") == 0) {
+                const char *value = colon + 1;
+                expect_continue = strcasecmp(value + strspn(value, " \t"), "100-continue") == 0;
             }
         }
         int head = strncmp(request, "HEAD ", 5) == 0;
@@ -101,6 +105,16 @@ static void serve(int fd, const char *token, const char *state_path) {
             if (declared > sizeof(content)) code = 413;
             else {
                 size_t received = size - (size_t)(body_start - request);
+                if (expect_continue && received < declared) {
+                    /* The reload test holds this accepted upload until the new worker is ready. */
+                    static const char interim[] = "HTTP/1.1 100 Continue\r\n\r\n";
+                    timeout.tv_sec = 15;
+                    setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+                    if (send(client, interim, sizeof(interim)-1, MSG_NOSIGNAL) != sizeof(interim)-1) {
+                        close(client);
+                        continue;
+                    }
+                }
                 memcpy(content, body_start, received);
                 while (received < declared &&
                        (n = recv(client, content + received, declared - received, 0)) > 0)
@@ -120,8 +134,9 @@ static void serve(int fd, const char *token, const char *state_path) {
                 fclose(f);
             }
         } else if (code == 200) {
-            memcpy(content, "healthy\n", 8);
-            length = 8;
+            const char *page = strstr(request, " /profile ") ? "application profile\n" : "healthy\n";
+            length = strlen(page);
+            memcpy(content, page, length);
         }
         char response[512];
         int h = snprintf(response, sizeof(response),

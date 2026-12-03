@@ -1,17 +1,47 @@
 #!/bin/sh
 set -eu
-case "${1:-}" in normal|active|honeyd) ;; *) echo 'Usage: service-camouflage-http {normal|active|honeyd} LISTEN_ADDRESS:PORT BACKEND_ADDRESS:PORT' >&2; exit 2 ;; esac
-[ "$#" -eq 3 ] || exit 2
-[ "$2" != "$3" ] || { echo 'Use separate frontend and backend sockets.' >&2; exit 2; }
+usage() {
+    echo 'Usage: service-camouflage-http {normal|active|honeyd} LISTEN BACKEND | run DIRECTORY LISTEN BACKEND' >&2
+    exit 2
+}
 prefix=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
 CAMOUFLAGE_SHARE="$prefix/share/service-camouflage"
-CAMOUFLAGE_MODE=$1
-if [ "$CAMOUFLAGE_MODE" = honeyd ]; then
+unset CAMOUFLAGE_MANAGED
+case "${1:-}" in
+    normal|active|honeyd) [ "$#" -eq 3 ] || usage; CAMOUFLAGE_MODE=$1; shift ;;
+    run)
+        [ "$#" -eq 4 ] || usage
+        directory=$2
+        [ -n "$directory" ] || { echo 'A directory path is required.' >&2; exit 1; }
+        while [ "$directory" != / ] && [ "${directory%/}" != "$directory" ]; do directory=${directory%/}; done
+        [ ! -L "$directory" ] || { echo 'Expected a dedicated directory, not a symlink.' >&2; exit 1; }
+        CDPATH= cd -P -- "$directory" || exit 1
+        [ "$PWD" != / ] || { echo 'The filesystem root cannot be a listener directory.' >&2; exit 1; }
+        exec 9< .
+        flock -nx 9 || { echo 'A managed HTTP master already holds this directory.' >&2; exit 1; }
+        state=$("$prefix/bin/service-camouflage-http-profile" status .) || exit 1
+        case "$state" in selected=unset*) echo 'Select an HTTP profile before starting the listener.' >&2; exit 1 ;; esac
+        case "$state" in
+            *socket=absent|*socket=stale) ;;
+            *) echo 'The managed status socket is occupied or inaccessible.' >&2; exit 1 ;;
+        esac
+        CAMOUFLAGE_MANAGED=1
+        export CAMOUFLAGE_MANAGED
+        CAMOUFLAGE_MODE=managed
+        shift 2
+        ;;
+    *) usage ;;
+esac
+[ "$1" != "$2" ] || { echo 'Use separate frontend and backend sockets.' >&2; exit 2; }
+if [ "$CAMOUFLAGE_MODE" = honeyd ] || [ "$CAMOUFLAGE_MODE" = managed ]; then
     IFS= read -r CAMOUFLAGE_SERVER_SOFTWARE < "$CAMOUFLAGE_SHARE/origins/server-software.txt"
     export CAMOUFLAGE_SERVER_SOFTWARE
 fi
-HTTP_LISTEN=$2
-HTTP_BACKEND=$3
+HTTP_LISTEN=$1
+HTTP_BACKEND=$2
 export CAMOUFLAGE_MODE HTTP_LISTEN HTTP_BACKEND CAMOUFLAGE_SHARE
 PATH="$PATH:/usr/sbin"
+if [ "$CAMOUFLAGE_MODE" = managed ]; then
+    exec haproxy -W -db -C "$PWD" -f "$CAMOUFLAGE_SHARE/haproxy.cfg"
+fi
 exec haproxy -db -f "$CAMOUFLAGE_SHARE/haproxy.cfg"

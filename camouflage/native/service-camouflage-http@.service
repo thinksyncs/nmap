@@ -1,0 +1,15 @@
+[Unit]
+Description=HTTP presentation for %i
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.config/service-camouflage/http/%i/endpoints
+ExecStart=/usr/bin/service-camouflage-http run %h/.config/service-camouflage/http/%i ${HTTP_LISTEN} ${HTTP_BACKEND}
+ExecReload=/usr/bin/kill -USR2 $MAINPID
+KillMode=mixed
+NoNewPrivileges=yes
+UMask=0077
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

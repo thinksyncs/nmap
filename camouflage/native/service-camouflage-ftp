@@ -1,47 +1,86 @@
 #!/bin/sh
-# Select the include used by one ProFTPD server or VirtualHost.
+# Select or inspect the include used by one ProFTPD server or VirtualHost.
 set -eu
-if [ "$#" -ne 2 ]; then
-    echo 'Usage: service-camouflage-ftp {normal|active|nepenthes} DIRECTORY' >&2
-    exit 2
-fi
+usage() { echo 'Usage: service-camouflage-ftp {normal|active|nepenthes|status} DIRECTORY' >&2; exit 2; }
+fail() { echo "$*" >&2; exit 1; }
+report() { printf 'scope=on-disk\nstate=%s\n' "$1"; }
+[ "$#" -eq 2 ] || usage
+action=$1
 prefix=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
 share="$prefix/share/service-camouflage"
-case "$1" in
-    normal) profile="$share/proftpd-normal.conf" ;;
-    active) profile="$share/proftpd.conf" ;;
-    nepenthes) profile="$share/proftpd-nepenthes.conf" ;;
-    *) echo 'Usage: service-camouflage-ftp {normal|active|nepenthes} DIRECTORY' >&2; exit 2 ;;
+normal="$share/proftpd-normal.conf"
+active="$share/proftpd.conf"
+nepenthes="$share/proftpd-nepenthes.conf"
+case "$action" in
+    normal) profile=$normal ;;
+    active) profile=$active ;;
+    nepenthes) profile=$nepenthes ;;
+    status) ;;
+    *) usage ;;
 esac
-[ -r "$profile" ] || { echo "Missing FTP profile: $profile" >&2; exit 1; }
-directory=${2%/}
-if [ -z "$directory" ] || [ -L "$directory" ]; then
-    echo 'Choose a dedicated FTP configuration directory.' >&2
-    exit 1
-fi
+
+valid_profile() {
+    manifest="$share/ftp-profiles.sha256"
+    [ ! -L "$manifest" ] && [ -f "$manifest" ] && [ -r "$manifest" ] || return 1
+    [ ! -L "$1" ] && [ -f "$1" ] && [ -r "$1" ] || return 1
+    expected=$(awk -v name="${1##*/}" 'NF == 2 && $2 == name {print $1; count++}
+        END {if (count != 1) exit 1}' "$manifest") || return 1
+    digest=$(sha256sum < "$1") || return 1
+    [ "${digest%% *}" = "$expected" ]
+}
+
+directory=$2
+while [ "${directory%/}" != "$directory" ]; do directory=${directory%/}; done
+[ -n "$directory" ] && [ ! -L "$directory" ] || fail 'Choose a dedicated FTP configuration directory.'
 case "$directory" in /*) ;; *) directory="$PWD/$directory" ;; esac
-if [ ! -d "$directory" ]; then
-    mkdir -m 755 -- "$directory" || [ -d "$directory" ] || exit 1
+if [ "$action" != status ]; then
+    valid_profile "$profile" || fail "Missing or modified FTP package profile: $profile"
+    if [ ! -d "$directory" ]; then
+        mkdir -m 755 -- "$directory" || [ -d "$directory" ] || exit 1
+    fi
+elif [ ! -d "$directory" ]; then
+    # A missing path and an inaccessible existing path must not look alike.
+    parent=$directory
+    while [ ! -e "$parent" ] && [ ! -L "$parent" ]; do
+        parent=${parent%/*}
+        [ -n "$parent" ] || parent=/
+    done
+    [ -d "$parent" ] && [ -x "$parent" ] || fail "Cannot inspect configuration directory: $directory"
+    report unconfigured
+    exit 0
 fi
 CDPATH= cd -- "$directory"
-# Only the calling administrator may change entries in this directory.
+uid=$(id -u)
 mode=$(stat -c %a .)
-if [ "$(stat -c %u .)" != "$(id -u)" ] || [ "$((0$mode & 022))" -ne 0 ]; then
-    echo "Use an owned directory without group or other write permission: $directory" >&2
-    exit 1
+if [ "$(stat -c %u .)" != "$uid" ] || [ "$((0$mode & 022))" -ne 0 ]; then
+    fail "Use an owned directory without group or other write permission: $directory"
 fi
 link=presentation.conf
-if ln -sT -- "$profile" "$link" 2>/dev/null; then exit 0; fi
-current=$(readlink -- "$link") || { echo "Cannot create managed link: $directory/$link" >&2; exit 1; }
-if [ "$(stat -c %u -- "$link")" != "$(id -u)" ]; then
-    echo "Unowned link: $directory/$link" >&2
-    exit 1
+if [ "$action" != status ] && ln -sT -- "$profile" "$link" 2>/dev/null; then exit 0; fi
+
+state=unconfigured
+if [ -L "$link" ] || [ -e "$link" ]; then
+    state=conflict
+    if [ -L "$link" ] && [ "$(stat -c %u -- "$link")" = "$uid" ]; then
+        # Preserve trailing newlines in foreign link names. Inspect the link
+        # text without following it; only packaged target paths may be opened.
+        current=$(readlink -n -- "$link" && printf .) || fail "Cannot inspect $directory/$link"
+        current=${current%.}
+        case "$current" in
+            "$normal") state=normal ;;
+            "$active") state=active ;;
+            "$nepenthes") state=nepenthes ;;
+        esac
+    fi
 fi
-[ "$current" != "$profile" ] || exit 0
-case "$current" in
-    "$share/proftpd-normal.conf"|"$share/proftpd.conf"|"$share/proftpd-nepenthes.conf") ;;
-    *) echo "Unmanaged link: $directory/$link" >&2; exit 1 ;;
-esac
+
+if [ "$action" = status ]; then
+    case "$state" in normal|active|nepenthes) valid_profile "$current" || state=conflict ;; esac
+    report "$state"
+    exit 0
+fi
+case "$state" in normal|active|nepenthes) ;; *) fail "Cannot replace unmanaged entry: $directory/$link" ;; esac
+[ "$state" != "$action" ] || exit 0
 # Rename on the same filesystem so a concurrent configuration read sees one
 # complete profile, including when another invocation is switching modes.
 stage=$(mktemp -d -- .ftp-switch.XXXXXXXX)

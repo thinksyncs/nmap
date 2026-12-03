@@ -2,7 +2,7 @@
 
 Debian 13 の `service-camouflage` は HTTP、SSH、FTP の実サービスに、それぞれ honeypot と同じ識別情報を持たせます。配布形式は amd64 用の `.deb` です。ビルド、実行、検証に Python、JavaScript、Rust は使いません。
 
-1.5.0 では、既存の OpenSSH サーバーが接続時に送る識別行の末尾に `honeypot` を加えられます。独立した SSH サービスとして、SSHTroll または MockSSH の識別を使う Dropbear も選べます。HTTP には WEBrick・lighttpd 向けの Honeyd 設定と HAProxy 中継を、FTP には Dionaea・Nepenthes の挨拶を用意しています。
+1.6.0 では、HTTP 中継と FTP の設定をサイトごとに選択し、稼働中のサービスに反映できます。HTTP には WEBrick・lighttpd 向けの Honeyd 設定、FTP には Dionaea・Nepenthes の挨拶があります。SSH は既存 OpenSSH の識別行にコメントを設定する方法と、別の Dropbear サービスを起動する方法から選べます。
 
 | 接続先 | 構成 | アプリケーションを担当するもの |
 | --- | --- | --- |
@@ -13,10 +13,10 @@ Debian 13 の `service-camouflage` は HTTP、SSH、FTP の実サービスに、
 
 ## インストール
 
-Debian 13 amd64 用のパッケージをダウンロードし、保存先で実行します。[1.5.0 の Debian パッケージ](../downloads/service-camouflage_1.5.0_amd64.deb)
+Debian 13 amd64 用のパッケージをダウンロードし、保存先で実行します。[1.6.0 の Debian パッケージ](../downloads/service-camouflage_1.6.0_amd64.deb)
 
 ```sh
-sudo apt install --no-remove ./service-camouflage_1.5.0_amd64.deb
+sudo apt install --no-remove ./service-camouflage_1.6.0_amd64.deb
 ```
 
 APT が HAProxy、ProFTPD、OpenSSH の SFTP サブシステムなどの依存を解決します。`--no-remove` はインストールに既存パッケージの削除が必要な場合に停止します。このパッケージの設定は明示的に有効化します。依存先を新規インストールする場合のデーモン起動は、ディストリビューションのサービス管理設定に従います。
@@ -25,13 +25,58 @@ APT が HAProxy、ProFTPD、OpenSSH の SFTP サブシステムなどの依存�
 
 ## HTTP
 
-コマンドの書式は `service-camouflage-http MODE LISTEN BACKEND` です。公開する平文 HTTP サービスに合わせてモードを選びます。
+平文 HTTP の中継には次の3つのモードがあります。固定モードで直接起動する書式は `service-camouflage-http MODE LISTEN BACKEND` です。
 
 | モード | 利用者がそのポートに接続すると |
 | --- | --- |
 | `normal` | バックエンドまで TCP で中継し、アプリ自身の応答を返します。 |
 | `active` | 通常の HTTP は TCP でそのまま中継します。接続先頭の対応する SIP OPTIONS にだけ Dionaea 形式で応答します。 |
 | `honeyd` | HAProxy が HTTP を解釈し、アプリの最終応答の `Server` を `HoneydHTTP/0.1 Python/2.4.6` に設定します。対応する SIP OPTIONS には `active` と同じ応答を返します。 |
+
+<a id="http-operations"></a>
+
+### 稼働中の HTTP 中継を切り替える（1.6.0）
+
+次の例では既存のアプリが `127.0.0.1:18081` で稼働しています。一般ユーザーの systemd に `site` という中継を作り、同じホストの `127.0.0.1:18080` で受け付けます。新しいインスタンス用のディレクトリで実行してください。
+
+```sh
+instance="$HOME/.config/service-camouflage/http/site"
+mkdir -p -m 700 -- "$instance"
+(set -C; printf '%s\n' HTTP_LISTEN=127.0.0.1:18080 HTTP_BACKEND=127.0.0.1:18081 > "$instance/endpoints")
+service-camouflage-http-profile normal "$instance"
+systemctl --user daemon-reload
+systemctl --user start service-camouflage-http@site
+```
+
+モードを選ぶと、まずディスクに保存されます。`status` の `selected` は保存したモード、`loaded` は稼働中の中継が読み込んだモードです。`selected=unset` は未設定、`loaded=unavailable` は稼働中のワーカーから値を取得できなかったことを表します。`socket` はインスタンス内の `status.sock` の状態です。この UNIX ソケットは所有者だけがアクセスでき、HTTP の `GET /profile` で読み込み済みのモードを返します。再読み込み中は `loaded` に直前の値や `unavailable` が一時的に出るため、`selected` と一致するまで再度確認してください。
+
+```sh
+service-camouflage-http-profile active "$instance"
+service-camouflage-http-profile status "$instance"
+systemctl --user reload service-camouflage-http@site
+service-camouflage-http-profile status "$instance"
+curl --noproxy '*' -sSI http://127.0.0.1:18080/health
+```
+
+`/health` はアプリが HEAD に対応するパスに置き換えます。`active` ではアプリ自身の HTTP 応答が届きます。最終応答の `Server` を中継で設定する場合は `honeyd` を選んで同様に再読み込みします。WEBrick・lighttpd 側の製品名や `robots.txt` はサイト側で個別に設定・解除します。中継を通常に戻すには同じインスタンスで次を実行してください。
+
+```sh
+service-camouflage-http-profile normal "$instance"
+systemctl --user reload service-camouflage-http@site
+service-camouflage-http-profile status "$instance"
+```
+
+リスナーを停止するコマンドは `systemctl --user stop service-camouflage-http@site` です。systemd を使わず運用する場合は、空いているポートを指定して中継を起動できます。次の例では上で初期化したディレクトリを使うため、先に `site` を停止します。
+
+```sh
+service-camouflage-http run "$instance" 127.0.0.1:18080 127.0.0.1:18081 &
+relay_pid=$!
+curl --noproxy '*' --retry 5 --retry-connrefused --retry-delay 1 -sSI http://127.0.0.1:18080/health &&
+  service-camouflage-http-profile active "$instance" &&
+  kill -USR2 "$relay_pid"
+```
+
+この `relay_pid` は自分が起動した HAProxy マスタープロセスの PID です。通常に戻す場合も `normal` を選んで同じ PID に `USR2` を送り、状態と新規接続を確認します。[1.6.0 の運用試験結果](../downloads/service-camouflage_1.6.0_operations.zip)
 
 <a id="origin-http"></a>
 
@@ -180,7 +225,7 @@ bash camouflage/native/tests/openssh-profile.sh /usr
 bash camouflage/native/tests/openssh-origin.sh /usr "$HOME/openssh-origin-check"
 ```
 
-OpenSSH の識別行と検出器による製品判定は別々に記録しています。[1.5.0 の OpenSSH 測定資料](../downloads/service-camouflage_1.5.0_ssh-measurements.zip)
+1.5.0 の実測では、通常・有効・復元を含む全 4 条件で Nmap が返した製品名は `OpenSSH` でした。有効時にはバージョン欄の末尾に `honeypot` が加わり、Recog 3.1.38 は全条件で製品一致なしでした。[1.5.0 の OpenSSH 測定資料](../downloads/service-camouflage_1.5.0_ssh-measurements.zip)
 
 ### 独立した Dropbear サービスで SSHTroll の識別を使う
 
@@ -220,12 +265,16 @@ sudo systemctl enable --now service-camouflage-ssh.socket
 
 SSH バイナリには Dropbear 2026.94 と識別文字列を選ぶ小さな変更を同梱しています。SSH 本体のセキュリティ更新時は、このパッケージも更新が必要です。SFTP はディストリビューションの `/usr/lib/openssh/sftp-server` を使用します。
 
+<a id="ftp-operations"></a>
+
 ## FTP
 
 対象の仮想ホスト専用のディレクトリを用意し、通常モードで初期化します。管理用ディレクトリは ProFTPD が自動で読み込む `conf.d` の外に置きます。
 
 ```sh
-sudo service-camouflage-ftp normal /etc/proftpd/shop-presentation
+ftp_dir=/etc/proftpd/shop-presentation
+sudo service-camouflage-ftp normal "$ftp_dir"
+sudo service-camouflage-ftp status "$ftp_dir"
 ```
 
 対象のサーバーまたは `<VirtualHost>` に次の行を加えます。ProFTPD は同じ範囲で先に現れる `ServerIdent` を採用するため、この行を既存の `ServerIdent` より前に置きます。既存の設定は通常モードに戻す際に使います。
@@ -234,14 +283,32 @@ sudo service-camouflage-ftp normal /etc/proftpd/shop-presentation
 Include /etc/proftpd/shop-presentation/presentation.conf
 ```
 
-有効化するときは専用の include を切り替え、構文を確認してから ProFTPD に再読み込みさせます。
+有効化するときは専用の include を切り替え、構文を確認してから ProFTPD に再読み込みさせます。以降は同じ端末で実行します。
 
 ```sh
-sudo service-camouflage-ftp active /etc/proftpd/shop-presentation
+sudo service-camouflage-ftp active "$ftp_dir"
+sudo service-camouflage-ftp status "$ftp_dir"
 sudo proftpd -t && sudo systemctl reload proftpd
 ```
 
-新しい接続には `220 Welcome to the ftp service` が返ります。元の挨拶に戻すときは `active` を `normal` に替えて同じ手順を実行します。ProFTPD 1.3.8c の2つの仮想ホストで、対象だけが切り替わり、既に認証済みの接続は再読み込み後も転送を続けられることを確認しました。対象は平文 FTP です。
+1.6.0 の `status` はディスク上のリンクと設定ファイルを検査し、`scope=on-disk` と `state` を表示します。`normal`・`active`・`nepenthes` は選択済み、`unconfigured` は未設定、`conflict` は管理対象の設定を確認できない状態です。実際の挨拶は再読み込み後に対象の平文 FTP サイトへ新しく接続して確認します。例えば対象が `127.0.0.1:2121` なら、次のコマンドでログイン前の1行を読めます。
+
+```sh
+timeout 5 bash -c 'exec 3<>/dev/tcp/127.0.0.1/2121 && IFS= read -r line <&3 && printf "%s\n" "$line"'
+```
+
+`active` の挨拶は `220 Welcome to the ftp service` です。元の挨拶に戻す場合は以下を実行し、新規接続で確認します。パッケージ自体を削除する場合は、先にサイトに加えた `Include` も外し、同じ構文検査と再読み込みを済ませます。
+
+```sh
+sudo service-camouflage-ftp normal "$ftp_dir"
+sudo proftpd -t && sudo systemctl reload proftpd
+```
+
+ProFTPD 1.3.8c の2つの仮想ホストで、対象だけが切り替わり、既に認証済みの接続は再読み込み後も転送を続けられることを確認しました。手元で再読み込みを検証するには ProFTPD、Bash、OpenSSL、Perl の Net::FTP と Digest::SHA を用意し、一般ユーザーとしてリポジトリルートで次を実行します。`observations.tsv` に選択状態、再読み込み前後でクライアントが受け取った挨拶、転送結果が残ります。新しい保存先を指定してください。
+
+```sh
+PATH="$PATH:/usr/sbin" bash camouflage/native/tests/ftp-reload.sh /usr "$HOME/ftp-reload-check"
+```
 
 ### Rapid7 Recog での製品判定
 
