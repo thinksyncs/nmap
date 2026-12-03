@@ -134,7 +134,42 @@ service still offers `active` (SSHTroll) and `mockssh`. The earlier Nmap
 result `SSHTroll ssh honeypot` was measured on that Dropbear endpoint.
 [SSH setup](camouflage/native/README.md#openssh-addendum) · [1.5.0 OpenSSH measurements](camouflage/downloads/service-camouflage_1.5.0_ssh-measurements.zip).
 
-### Does an independent detector call this OpenSSH server a honeypot?
+### Changing the software name in OpenSSH
+
+On Debian 13 amd64 we rebuilt the per-connection `sshd-session` program
+to send a different SSH software name. The stock listener and authentication
+program continued to run. The listener selected one session program for
+every client using `SshdSessionPath`. OpenSSH used the same identification
+in the greeting and in the signed key exchange.
+
+| Session program | Nmap 7.992SVN | honeydet 1.7.0 greeting rules | Recog 3.1.38 |
+| --- | --- | --- | --- |
+| Debian default, initially and after both restorations | OpenSSH | Negative | No match |
+| SSHTroll | **SSHTroll ssh honeypot** | Negative | No match |
+| sshesame | SSH, no product name | **sshesame-default-version**, high confidence | No match |
+
+For all five measurements, clients connected to the same port, verified the
+same host key, ran a command and read back files uploaded with SFTP. The
+server rejected the wrong client key, and clients rejected the wrong host key.
+In a separate reload test, an already authenticated shell responded through
+all four configuration changes on one running listener. New connections
+received the selected name at each stage and could read the same file with SFTP.
+These two positive rules require different software names in the same SSH
+identification line, so each active configuration triggered one of them.
+[Nmap's SSHTroll rule](https://github.com/nmap/nmap/blob/e8f62f2d0d392eec60c107dd46a5a37691560512/nmap-service-probes#L3731) ·
+[honeydet's sshesame rule](https://github.com/referefref/honeydet/blob/2366d8c17b7db3b88e8c9f12d5d0536e8e881c12/signatures.yaml#L10525-L10536).
+
+Ten additional honeydet rules inspected the key exchange and returned a
+negative result in all five phases. The offered algorithms stayed the same.
+PR #3577 also reported the SSHTroll change when it read the Nmap output.
+
+The source patch and build helper target Debian's
+`1:10.0p1-7+deb13u4` build. OpenSSH documents the session-path override as
+a testing option. The 1.6.0 package continues to use the stock greeting comment.
+[Build and test guide (日本語)](camouflage/native/openssh-session-profiles.md) ·
+[Measured SSH sessions and detector outputs](camouflage/downloads/openssh-session-profiles_2026-12-03.zip).
+
+### What do detectors see with stock OpenSSH settings?
 
 We tested seven configurations on the same Debian OpenSSH 10.0p2 listener
 with its existing host key. None produced a honeypot classification.

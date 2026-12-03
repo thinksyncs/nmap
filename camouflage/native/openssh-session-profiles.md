@@ -1,0 +1,84 @@
+# Debian OpenSSH の接続ごとの識別を変える試験
+
+隔離した Debian OpenSSH のリスナーに、全クライアントへ `SSH-2.0-SSHTroll` または `SSH-2.0-sshesame` と名乗らせる実験です。1.6.0 の配布済み `.deb` が提供する `VersionAddendum` はコメントを設定します。この実験では、製品名を変える2本のセッションプログラムをソースから別途ビルドします。
+
+## 対象と仕組み
+
+検証対象は Debian 13 amd64 の `openssh-server`、パッケージ版 `1:10.0p1-7+deb13u4`（実行時は `OpenSSH_10.0p2`）です。接続は Debian の `/usr/sbin/sshd`、認証は同じパッケージの `/usr/lib/openssh/sshd-auth` が担当します。
+
+グローバル設定 `SshdSessionPath` は各接続で起動するプログラムを選びます。選んだプログラムが送信した識別行を実際の鍵交換にも使うため、クライアントは通常どおりホスト鍵を照合できます。OpenSSH はこの設定を試験用としています。[OpenSSH の説明](https://github.com/openssh/openssh-portable/blob/V_10_0_P2/sshd_config.5#L1871-L1877)
+
+## ビルド
+
+Debian 13 amd64 の試験環境に `build-essential`、`dpkg-dev`、`patch` を用意し、APT で対応する `deb-src` を有効にします。リポジトリルートで次を実行し、試験用サーバーの版を確認してください。
+
+```sh
+dpkg-query -W -f='${Version} ${Architecture}\n' openssh-server
+```
+
+表示が `1:10.0p1-7+deb13u4 amd64` の使い捨てビルド環境で、対応するソースを準備します。以下は Debian 標準のビルド手順です。`nocheck` は Debian 自身のテスト一式を省きます。今回の実測では署名付きアーカイブと照合した同じソースを別の作業ディレクトリで Debian 用に構成し、後述の専用リスナーで鍵認証と SFTP を検証しました。
+
+```sh
+repo="$PWD"
+build_root=$(mktemp -d)
+version='1:10.0p1-7+deb13u4'
+sudo apt-get build-dep "openssh=$version"
+cd "$build_root"
+apt-get source "openssh=$version"
+cd openssh-10.0p1
+DEB_BUILD_OPTIONS=nocheck dpkg-buildpackage -Tbuild-arch -j4
+```
+
+この版が APT 一覧にない場合は、Debian の署名付きソース一式をスナップショットから取得し、`dpkg-source -x openssh_10.0p1-7+deb13u4.dsc` で展開して同じ `build-arch` を実行します。[Debian のソース版](https://snapshot.debian.org/package/openssh/1%3A10.0p1-7%2Bdeb13u4/)
+
+生成された `debian/build-deb` の設定とオブジェクトを再利用します。出力先は新しいディレクトリ名を指定します。
+
+```sh
+profiles="$build_root/session-profiles"
+sh "$repo/camouflage/native/build-openssh-session-profiles.sh" \
+  "$PWD/debian/build-deb" "$profiles"
+```
+
+出力は `sshd-session-sshtroll` と `sshd-session-sshesame` です。試験設定は `VersionAddendum none` とします。コメントを設定すると識別行の末尾に付きます。[ビルドスクリプト](build-openssh-session-profiles.sh) · [OpenSSH への変更](openssh-session-ident.patch)
+
+## 隔離したリスナーで切り替える
+
+まず一般ユーザーで動くループバック専用 `sshd` で、試験アカウント・登録済みホスト鍵によるログインと SFTP を確認します。設定と実行ファイルは他のユーザーが書き換えられない場所に置きます。その試験リスナーを停止し、同じユーザーで `config` を試験用設定の絶対パスに置き換えて実行してください。
+
+```sh
+config=/absolute/path/to/test/sshd_config
+session="$profiles/sshd-session-sshtroll"
+/usr/sbin/sshd -t -f "$config" -o "SshdSessionPath=$session" &&
+  /usr/sbin/sshd -T -f "$config" -o "SshdSessionPath=$session" |
+  awk '$1 == "listenaddress" || $1 == "port" || $1 == "sshdsessionpath" || $1 == "sshdauthpath" || $1 == "versionaddendum"'
+```
+
+表示された待受アドレスとポートが試験用であること、`sshd-session` が選んだ出力ファイル、`sshd-auth` が Debian の `/usr/lib/openssh/sshd-auth` であることを確認します。同じ設定でフォアグラウンド起動し、別の端末から通常の SSH コマンドと SFTP で接続してください。
+
+```sh
+/usr/sbin/sshd -D -e -f "$config" -o "SshdSessionPath=$session"
+```
+
+切り替えるときはこの試験プロセスを Ctrl+C で終了し、`session="$profiles/sshd-session-sshesame"` にして検査・起動を繰り返します。復元時は `session=/usr/lib/openssh/sshd-session` を指定し、同じポート・ホスト鍵・認証設定で新規接続を確認します。
+
+## 実測した結果
+
+同じホスト鍵・ポートで、通常 → SSHTroll → 通常 → sshesame → 通常の順に試験リスナーを起動しました。各回で有効な識別は1種類です。
+
+| 公開識別 | Nmap 7.992SVN の製品判定 | honeydet 1.7.0 の受信専用17件 | Recog 3.1.38 の SSH 辞書 |
+| --- | --- | --- | --- |
+| 通常・2回の復元後 | `OpenSSH` | 陰性 | 一致なし |
+| `SSH-2.0-SSHTroll` | `SSHTroll ssh honeypot` | 陰性 | 一致なし |
+| `SSH-2.0-sshesame` | `ssh`（製品名なし） | `sshesame-default-version`、`High` | 一致なし |
+
+同じポートで honeydet の鍵交換を調べる別の10件（判定条件は8種類）も実行し、各回3件の完全な `SSH_MSG_KEXINIT` 応答と7件の再利用で全5回が陰性でした。
+
+通常の OpenSSH クライアントは全5回で同じホスト鍵を照合し、鍵認証後にコマンドを実行しました。未登録のクライアント鍵と誤ったホスト鍵の指定は、それぞれ拒否されました。SFTP は前の段階で書いたデータを読み戻し、通常・各有効時には65,536バイト、2回の復元時には1,021バイトを書き込んで内容まで照合しました。サーバーが提示した鍵交換・暗号等の8つのリストは全5回で一致しました。
+
+PR #3577 のオフライン比較も SSHTroll の変化を報告しました。入力は表と同じ Nmap の観測です。[検証データ・元の出力・チェックサム](../downloads/openssh-session-profiles_2026-12-03.zip)
+
+## 利用範囲
+
+別のループバック試験では、同じ親デーモンに4回の設定再読み込みを行いました。最初から接続していた SSH シェルは毎回コマンドに応答し、新規接続は切り替え後の名前を受け取り、SFTP で同じファイルを読み戻せました。運用中の systemd サービスでの更新は未検証です。
+
+親 `sshd`、`sshd-session`、`sshd-auth` が情報を受け渡す内部形式は、OpenSSH のビルドに依存します。試験には、インストール済みの親デーモンと同じアーキテクチャ、Debian の修正を適用した同じソース版、同じパッケージ向けビルド設定を使います。セキュリティ更新後は新しい版で再ビルドして鍵認証と SFTP を再検証してください。付属のスクリプトは今回の版と元ソースの SHA-256 を確認するため、別の版への対応には、その変更のレビューとビルド手順の更新が必要です。
