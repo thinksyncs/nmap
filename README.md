@@ -166,6 +166,26 @@ default identification. honeydet recognized sshesame with high confidence.
 Nmap identified SSH without a product name, and Recog found no match.
 [Download the comparison, original detector outputs and checksums](camouflage/downloads/openssh-detector-comparison_2026-12-03.zip).
 
+We also measured the algorithms offered during key exchange on the same
+OpenSSH port before enabling the comment, while it was active, and after
+restoration. All three connections produced the same server HASSH fingerprint.
+The fixed catalog returned `Unknown` in each case. The genuine sshesame
+control produced a different fingerprint with four candidate banners in
+the catalog. None named sshesame.
+
+Ten additional honeydet rules inspect the server's key exchange response.
+They read valid responses in all three OpenSSH phases and returned a
+negative result each time. Those rules also returned a negative result for
+sshesame. Its positive result above came from a separate greeting rule.
+
+The offline comparison from Nmap PR #3577 reported `no matching active
+profile` for all five OpenSSH configuration changes above. It reported
+`inconclusive` for the separate pre-identification notice. The same script
+recognized the previously measured Dropbear profile because Nmap had
+already identified that service as `SSHTroll ssh honeypot`.
+[Handshake measurements and PR comparison outputs](camouflage/downloads/openssh-handshake-comparison_2026-12-03.zip)
+· [PR #3577 comparison logic](https://github.com/thinksyncs/nmap/blob/dbdadeaf27f38cc21c30eef1494da21631118adf/scripts/service-camouflage-check.nse#L214-L234).
+
 ## Present an existing HTTP application as Honeyd
 
 In 1.4.0, the web server can generate its own responses with the public name
