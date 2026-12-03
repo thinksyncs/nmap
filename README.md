@@ -1,9 +1,10 @@
 # Honeypot camouflage for HTTP, SSH and FTP
 
 The native Linux package lets HTTP, SSH and FTP services present themselves
-as honeypots while serving clients. HAProxy forwards HTTP to your
-application, a key-authenticated Dropbear endpoint runs commands and SFTP for
-its Unix account, and a ProFTPD configuration changes the FTP greeting. The
+as honeypots while serving clients. HAProxy forwards HTTP to your application.
+Existing OpenSSH servers can add a comment to their greeting, and the package
+also provides a separate Dropbear endpoint for commands and SFTP. A ProFTPD
+configuration changes the FTP greeting. The
 package includes optional origin settings for existing WEBrick and lighttpd
 sites. Its runtime has no Python, JavaScript or Rust
 dependency. [Supported signals and limits](camouflage/native/README.md).
@@ -13,10 +14,56 @@ dependency. [Supported signals and limits](camouflage/native/README.md).
 Download the Debian 13 amd64 package and run this in the download directory.
 
 ```sh
-sudo apt install --no-remove ./service-camouflage_1.4.0_amd64.deb
+sudo apt install --no-remove ./service-camouflage_1.5.0_amd64.deb
 ```
 
-Enable each profile on the intended listener. The SSH endpoint has its own keys and account policy. [Download the Debian package](camouflage/downloads/service-camouflage_1.4.0_amd64.deb) · [構成・設定・検証手順（日本語）](camouflage/native/README.md).
+Enable each profile on the intended listener. [Download the Debian package](camouflage/downloads/service-camouflage_1.5.0_amd64.deb) · [構成・設定・検証手順（日本語）](camouflage/native/README.md).
+
+## Add a comment to an existing OpenSSH server
+
+Version 1.5.0 can add `honeypot` to the end of the identification sent by
+stock `sshd` before login. Clients still see the OpenSSH product and version.
+The same daemon handles host keys, authentication, PAM and subsystems such as
+SFTP according to the site's existing configuration.
+
+On Debian, use the active server's config file and the directory selected by
+its global `Include /etc/ssh/sshd_config.d/*.conf`. `VersionAddendum` applies
+to all new connections to that daemon. OpenSSH uses its first configured
+value, so an earlier setting can take precedence. The helper reports the
+on-disk configuration. The last command reloads the running Debian service
+only after the configuration passes validation.
+
+```sh
+config=/etc/ssh/sshd_config
+dropins=/etc/ssh/sshd_config.d
+sudo service-camouflage-sshd status "$config" "$dropins"
+sudo service-camouflage-sshd enable "$config" "$dropins" &&
+  sudo /usr/sbin/sshd -t -f "$config" &&
+  sudo systemctl reload ssh.service
+sudo service-camouflage-sshd status "$config" "$dropins"
+```
+
+To restore the site's previous greeting, remove the managed setting and reload.
+
+```sh
+sudo service-camouflage-sshd disable "$config" "$dropins" &&
+  sudo /usr/sbin/sshd -t -f "$config" &&
+  sudo systemctl reload ssh.service
+```
+
+On Debian 13, the stock `ssh` and `sftp` clients kept the same pinned host
+key and client configuration before, during and after activation. Each
+phase completed a command and a 64 KiB SFTP round trip. An authenticated
+channel opened before the first reload still ran a command after the second.
+
+Stock Nmap recorded `OpenSSH` as the product in all four measurements.
+Only its version text gained `honeypot` during activation. Recog 3.1.38
+returned no product for any of the four captured greetings.
+
+For a separate SSH endpoint with its own host key, the packaged Dropbear
+service still offers `active` (SSHTroll) and `mockssh`. The earlier Nmap
+result `SSHTroll ssh honeypot` was measured on that Dropbear endpoint.
+[SSH setup](camouflage/native/README.md#openssh-addendum) · [1.5.0 OpenSSH measurements](camouflage/downloads/service-camouflage_1.5.0_ssh-measurements.zip).
 
 ## Present an existing HTTP application as Honeyd
 
@@ -103,8 +150,9 @@ the `honeyd` listener as `HAProxy http proxy`.
 
 ## Earlier package measurements
 
-On the same three loopback ports, Nmap reported `Dionaea Honeypot httpd`,
-`SSHTroll ssh honeypot` and `Dionaea honeypot ftpd` with all profiles active.
+On the same three loopback ports, Nmap reported `Dionaea Honeypot httpd`
+for HTTP, `SSHTroll ssh honeypot` for Dropbear and `Dionaea honeypot ftpd`
+for FTP with all three profiles active.
 Authenticated HTTP reads and writes, SSH commands and SFTP, and FTP transfers
 passed before and after each scan. The included `service-camouflage-check.nse`
 compares those three presentations with an earlier scan of the same local ports.

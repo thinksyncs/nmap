@@ -1,0 +1,108 @@
+#!/bin/sh
+# Manage one global OpenSSH drop-in. Read the effective configuration from sshd.
+set -eu
+
+usage() { echo 'Usage: service-camouflage-sshd {enable|status|disable} CONFIG DROPIN_DIR' >&2; exit 2; }
+fail() { echo "$*" >&2; exit 1; }
+[ "$#" -eq 3 ] || usage
+action=$1
+case "$action" in enable|status|disable) ;; *) usage ;; esac
+
+prefix=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+profile="$prefix/share/service-camouflage/origins/openssh-honeypot.conf"
+case "$profile" in
+    *[[:cntrl:]]*|*'"'*|*'\'*|*'['*|*'?'*|*'*'*) fail "Package path cannot be used literally in an sshd Include: $prefix" ;;
+esac
+entry=00-service-camouflage.conf
+config=$(realpath -e -- "$2") || fail "Cannot resolve config: $2"
+[ -f "$config" ] || fail "Expected a configuration file: $config"
+sshd=$(command -v "${SSHD_BIN:-/usr/sbin/sshd}") || fail 'Cannot find sshd'
+sshd=$(realpath -e -- "$sshd") || fail 'Cannot resolve sshd executable'
+uid=$(id -u)
+
+# Keep all changes relative to this directory, and lock its inode rather than
+# creating another file which could accidentally match an Include wildcard.
+CDPATH= cd -P -- "$3" || fail "Cannot open drop-in directory: $3"
+[ "$(stat -c %u -- .)" = "$uid" ] || fail "Drop-in directory must be owned by the caller: $PWD"
+mode=$(stat -c %a -- .)
+[ $((0$mode & 022)) -eq 0 ] || fail "Drop-in directory is writable by group or other users: $PWD"
+exec 9< .
+flock -x 9 || fail "Cannot lock drop-in directory: $PWD"
+
+write_entry() {
+    printf '# Managed by service-camouflage-sshd\nInclude "%s"\n' "$profile"
+}
+owns_entry() {
+    [ ! -L "$entry" ] && [ -f "$entry" ] && [ "$(stat -c %u -- "$entry")" = "$uid" ] &&
+        write_entry | cmp -s -- - "$entry"
+}
+read_config() {
+    settings=$("$sshd" -T -f "$config") || fail "sshd could not validate $config"
+    value=$(printf '%s\n' "$settings" | sed -n 's/^versionaddendum //p')
+    [ -n "$value" ] || fail 'sshd did not report an effective VersionAddendum'
+}
+report() {
+    if owns_entry; then
+        if [ -f "$profile" ] && [ "$value" = honeypot ]; then state=active; else state=conflict; fi
+    elif [ -e "$entry" ] || [ -L "$entry" ]; then state=conflict
+    elif [ "$value" = none ]; then state=inactive
+    else state=unmanaged
+    fi
+    printf 'scope=on-disk\nstate=%s\nversionaddendum=%s\n' "$state" "$value"
+}
+
+# Install complete files and keep a hard link to the old file until sshd has
+# validated a removal. ln -T refuses to overwrite an intervening local edit.
+undo=
+stage=
+begin_stage() { stage=$(mktemp -d -- .service-camouflage-sshd.XXXXXXXX) || fail 'Cannot stage drop-in'; }
+finish() {
+    rc=$?
+    trap - EXIT HUP INT TERM
+    case "$undo" in
+        unlink) if owns_entry; then unlink -- "$entry" || rc=1; fi ;;
+        restore) if ! owns_entry; then ln -T -- "$stage/entry" "$entry" || rc=1; fi ;;
+    esac
+    if [ -n "$stage" ]; then rm -f -- "$stage/entry" || rc=1; rmdir -- "$stage" || rc=1; fi
+    exit "$rc"
+}
+trap finish EXIT
+trap 'exit 1' HUP INT TERM
+
+if [ "$action" = status ]; then
+    read_config
+    report
+    exit 0
+fi
+if ! owns_entry && { [ -e "$entry" ] || [ -L "$entry" ]; }; then
+    fail "Another file or link occupies $PWD/$entry"
+fi
+case "$action" in
+    enable)
+        [ -f "$profile" ] && [ -r "$profile" ] || fail "Missing OpenSSH profile: $profile"
+        read_config
+        if owns_entry; then
+            [ "$value" = honeypot ] || fail "Managed drop-in is ineffective; check global Include order in $config"
+        else
+            [ "$value" != honeypot ] || fail "VersionAddendum honeypot is already effective outside the managed drop-in"
+            begin_stage
+            write_entry > "$stage/entry"
+            chmod 644 -- "$stage/entry"
+            undo=unlink
+            if ! ln -T -- "$stage/entry" "$entry"; then undo=; fail "Cannot create $PWD/$entry"; fi
+            read_config
+            [ "$value" = honeypot ] || fail "Drop-in is ineffective; check global Include order in $config"
+        fi
+        ;;
+    disable)
+        if owns_entry; then
+            begin_stage
+            ln -T -- "$entry" "$stage/entry" || fail "Cannot back up $PWD/$entry"
+            undo=restore
+            if ! unlink -- "$entry"; then undo=; fail "Cannot remove $PWD/$entry"; fi
+        fi
+        read_config
+        ;;
+esac
+undo=
+report

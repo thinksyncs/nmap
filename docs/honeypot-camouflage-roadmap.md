@@ -1,6 +1,6 @@
 # Honeypot camouflage: objective and next work
 
-Decision updated: **2026-11-22**.
+Updated **2026-12-03**.
 
 ## Product and evidence
 
@@ -14,6 +14,26 @@ claims requiring different evidence.
 Detector research and the retained Lua/NSE work supply measurements. Improving
 detector accuracy, adding detector fingerprints, or opening an extra decoy port
 is not a substitute for the camouflage implementation.
+
+### Native Linux deployment
+
+An operator should be able to install one Python-free package on an existing
+HTTP, SSH or FTP server, enable a presentation for the intended listener,
+check its state, and restore the site's previous configuration. Clients should
+keep their original endpoint, credentials, data and, for SSH, trusted host key.
+To publish a successful classification, record the independent detector's
+product before activation, while active, and after restoration on the same
+port. Exercise the real application in each phase.
+
+HTTP on WEBrick and lighttpd has met both the application and Nmap checks.
+ProFTPD has done so using an existing virtual host. SSH has two deployments to
+evaluate separately. The dedicated Dropbear endpoint has produced a positive
+classification. On a site's existing OpenSSH daemon, the 1.5.0 profile changes
+the public identification comment with the server's own configuration. SSH
+and SFTP kept the existing client trust and credentials. Stock Nmap continued
+to report OpenSSH and Recog returned no product across all four measurements.
+A positive honeypot classification on that existing daemon remains open.
+[Native package and measurement reports](../camouflage/native/README.md)
 
 ### Recovered starting point
 

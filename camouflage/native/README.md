@@ -2,20 +2,21 @@
 
 Debian 13 の `service-camouflage` は HTTP、SSH、FTP の実サービスに、それぞれ honeypot と同じ識別情報を持たせます。配布形式は amd64 用の `.deb` です。ビルド、実行、検証に Python、JavaScript、Rust は使いません。
 
-1.4.0 では、WEBrick または lighttpd を使うサイトで、Web サーバー自身が Honeyd の製品名を含む応答を生成できます。公開ポートでは HAProxy が通常の HTTP を中継し、対応する SIP OPTIONS に Dionaea 形式で応答します。SSH では SSHTroll または MockSSH の識別文字列を、FTP では Dionaea または Nepenthes の 220 応答を選べます。
+1.5.0 では、既存の OpenSSH サーバーが接続時に送る識別行の末尾に `honeypot` を加えられます。独立した SSH サービスとして、SSHTroll または MockSSH の識別を使う Dropbear も選べます。HTTP には WEBrick・lighttpd 向けの Honeyd 設定と HAProxy 中継を、FTP には Dionaea・Nepenthes の挨拶を用意しています。
 
 | 接続先 | 構成 | アプリケーションを担当するもの |
 | --- | --- | --- |
 | HTTP | クライアント → HAProxy → 指定した HTTP バックエンド | 認証、コンテンツ、読み書きは既存の Web アプリが担当します。製品名は WEBrick・lighttpd の設定で変更でき、HAProxy で最終応答ヘッダーを変更する方法もあります。 |
-| SSH | クライアント → 同梱の Dropbear | 起動した一般ユーザーの公開鍵認証、Unix シェル、コマンド実行、SFTP。識別文字列を鍵交換にも使用します。 |
+| SSH（OpenSSH） | クライアント → 運用中の `sshd` | 既存のホスト鍵、ユーザー認証、PAM、シェル、SFTP を使います。接続時の識別行にコメントを設定します。 |
+| SSH（Dropbear） | クライアント → 同梱の Dropbear | 専用のホスト鍵と公開鍵認証を使い、起動した一般ユーザーのシェル、コマンド実行、SFTP を提供します。 |
 | FTP | クライアント → 既存の ProFTPD | 現在のユーザー認証、ホーム、転送ポート、ファイル権限。設定で最初の 220 応答を変更します。 |
 
 ## インストール
 
-Debian 13 amd64 用のパッケージをダウンロードし、保存先で実行します。[1.4.0 の Debian パッケージ](../downloads/service-camouflage_1.4.0_amd64.deb)
+Debian 13 amd64 用のパッケージをダウンロードし、保存先で実行します。[1.5.0 の Debian パッケージ](../downloads/service-camouflage_1.5.0_amd64.deb)
 
 ```sh
-sudo apt install --no-remove ./service-camouflage_1.4.0_amd64.deb
+sudo apt install --no-remove ./service-camouflage_1.5.0_amd64.deb
 ```
 
 APT が HAProxy、ProFTPD、OpenSSH の SFTP サブシステムなどの依存を解決します。`--no-remove` はインストールに既存パッケージの削除が必要な場合に停止します。このパッケージの設定は明示的に有効化します。依存先を新規インストールする場合のデーモン起動は、ディストリビューションのサービス管理設定に従います。
@@ -141,6 +142,48 @@ sudo ln -sT -- "$asset" "$site_root/robots.txt"
 
 ## SSH
 
+<a id="openssh-addendum"></a>
+
+### 既存の OpenSSH サーバーにコメントを付ける（1.5.0）
+
+`service-camouflage-sshd` は、既に動いている OpenSSH サーバーの `VersionAddendum` を `honeypot` に設定します。新しく接続したクライアントには、OpenSSH の製品名・バージョンを含む識別行の末尾にこの文字列が見えます。同じ `sshd` が従来のホスト鍵、認証方式、PAM 設定、SFTP などのサブシステムを使います。[OpenSSH の VersionAddendum](https://github.com/openssh/openssh-portable/blob/V_10_0_P2/sshd_config.5#L2053-L2058)
+
+書式は `service-camouflage-sshd {enable|status|disable} CONFIG DROPIN_DIR` です。運用中の `sshd` の設定ファイルと、そこからグローバルに読み込まれる設定ディレクトリを指定してください。Debian の標準例では、`/etc/ssh/sshd_config` の `Match` 節より前に `Include /etc/ssh/sshd_config.d/*.conf` があります。`VersionAddendum` はサーバー全体に適用され、最初に設定された値が優先されます。
+
+次の例は Debian の `ssh.service` を使う場合です。まずディスク上の設定を確認し、有効化に成功して設定検査も通ったら、サービスに再読み込みさせます。再読み込みは運用者が行います。
+
+```sh
+config=/etc/ssh/sshd_config
+dropins=/etc/ssh/sshd_config.d
+sudo service-camouflage-sshd status "$config" "$dropins"
+sudo service-camouflage-sshd enable "$config" "$dropins" &&
+  sudo /usr/sbin/sshd -t -f "$config" &&
+  sudo systemctl reload ssh.service
+sudo service-camouflage-sshd status "$config" "$dropins"
+```
+
+`status` が示すのはディスク上の設定です。再読み込み後の実際の識別は、新しい接続で確認できます。以前のコメントに戻すには、同じ端末で管理対象の設定を解除し、再び検査してから再読み込みします。
+
+```sh
+sudo service-camouflage-sshd disable "$config" "$dropins" &&
+  sudo /usr/sbin/sshd -t -f "$config" &&
+  sudo systemctl reload ssh.service
+sudo service-camouflage-sshd status "$config" "$dropins"
+```
+
+管理用ファイル名は `00-service-camouflage.conf` です。同名の既存ファイルや、管理者が編集したファイルに遭遇すると、ヘルパーは変更を中断します。独自の起動オプション（例えば `sshd -o VersionAddendum=...`）を使っている場合は、それも実際の設定値に影響します。アンインストール時に設定も片付ける場合は、先に上の解除手順を実行してください。有効のまま削除すると、次の再読み込みでサイトの元の表示に戻り、再インストール後の再読み込みで設定が再び有効になります。
+
+リポジトリルートで次を実行すると、設定の切り替えと、ローカルの専用ポートでの鍵認証・SFTP・既存セッションの維持を検証できます。実通信テストは一般ユーザーで実行し、新しい保存先を指定します。Debian の `openssh-server`、`libnss-wrapper`、`libssh2-1-dev`、C コンパイラ、OpenSSL、Perl が必要です。
+
+```sh
+bash camouflage/native/tests/openssh-profile.sh /usr
+bash camouflage/native/tests/openssh-origin.sh /usr "$HOME/openssh-origin-check"
+```
+
+OpenSSH の識別行と検出器による製品判定は別々に記録しています。[1.5.0 の OpenSSH 測定資料](../downloads/service-camouflage_1.5.0_ssh-measurements.zip)
+
+### 独立した Dropbear サービスで SSHTroll の識別を使う
+
 このリスナーからシェルを使わせる **対象の一般 Unix ユーザーとして** 実行します。クライアントで用意した公開鍵だけをサーバーに渡します。
 
 ```sh
@@ -150,13 +193,13 @@ service-camouflage-ssh active 127.0.0.1:2222
 
 `init` は専用ディレクトリ `~/.config/service-camouflage/` にホスト鍵と `authorized_keys` を作り、ホスト公開鍵と指紋を表示します。クライアントは接続時にこの指紋を照合します。同じリスナーで通常の識別に戻すには Ctrl+C の後、`service-camouflage-ssh normal 127.0.0.1:2222` を実行します。ホスト鍵は共通です。
 
-OpenSSH の `sshd_config`、PAM、既存の 22 番のログインは独立しています。標準ポートで運用する場合は、対象ユーザーの認可、ホスト鍵、ポートの割り当てを決め、このリスナーをクライアントの接続先として明示的に配備してください。パッケージは既存の管理用 SSH 接続先を切り替えません。
+この Dropbear リスナーには専用の認証設定と接続先があります。標準ポートで運用する場合は、対象ユーザーの認可、ホスト鍵、ポートの割り当てを決め、このリスナーをクライアントの接続先として明示的に配備してください。以前の試験で Nmap が `SSHTroll ssh honeypot` と判定したのは、このリスナーの `active` モードです。
 
 ### MockSSH の識別を使う
 
 同じユーザーと初期化済みの鍵を使い、リスナーを停止してから `service-camouflage-ssh mockssh 127.0.0.1:2222` で再起動します。クライアントに返す最初の行は `SSH-2.0-OpenSSH_Mock MockSSH.py` です。この識別文字列を署名対象の鍵交換にも使います。`normal` で再起動すると Dropbear 本来の識別に戻ります。systemd のソケット経由では `socket-mockssh` を選べます。[MockSSH の元実装](https://github.com/ncouture/MockSSH/blob/0e2a40a9afc1668d21981fbb173a2685e1fe76db/MockSSH.py#L388)
 
-### 同じ SSH 接続先を 22 番で提供する場合
+### Dropbear の接続先を 22 番で提供する場合
 
 systemd のソケットアクティベーションを使うと、systemd がポートを開き、接続済みソケットを一般ユーザーの Dropbear に渡します。鍵交換とシェルはそのユーザーの権限で動きます。例は次の場所にあります。
 

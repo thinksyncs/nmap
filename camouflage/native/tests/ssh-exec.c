@@ -33,7 +33,8 @@ static int transfer(LIBSSH2_SESSION *session, const char *path, const char *loca
 }
 
 int main(int argc, char **argv) {
-    if ((argc != 6 && argc != 9) || libssh2_init(0) != 0) return 1;
+    int wait_exec = argc == 7 && strcmp(argv[6], "wait-exec") == 0;
+    if ((argc != 6 && argc != 9 && !wait_exec) || libssh2_init(0) != 0) return 1;
     struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons(atoi(argv[1])),
                                .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
     int fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -54,7 +55,14 @@ int main(int argc, char **argv) {
         if (transfer(session, argv[7], argv[8], strcmp(argv[6], "read") == 0)) return 1;
     } else {
         LIBSSH2_CHANNEL *chan = libssh2_channel_open_session(session);
-        if (!chan || libssh2_channel_exec(chan, "printf ready")) return 1;
+        if (!chan) return 1;
+        if (wait_exec) {
+            /* Signal that authentication and channel opening succeeded before the reload. */
+            const char *ident = libssh2_session_banner_get(session);
+            if (!ident || printf("%.*s\n", (int)strcspn(ident, "\r\n"), ident) < 0 ||
+                fflush(stdout) != 0 || getchar() != '\n') return 1;
+        }
+        if (libssh2_channel_exec(chan, "printf ready")) return 1;
         char out[64];
         ssize_t count;
         while ((count = libssh2_channel_read(chan, out, sizeof(out))) > 0)
