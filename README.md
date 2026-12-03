@@ -134,6 +134,38 @@ service still offers `active` (SSHTroll) and `mockssh`. The earlier Nmap
 result `SSHTroll ssh honeypot` was measured on that Dropbear endpoint.
 [SSH setup](camouflage/native/README.md#openssh-addendum) · [1.5.0 OpenSSH measurements](camouflage/downloads/service-camouflage_1.5.0_ssh-measurements.zip).
 
+### Does an independent detector call this OpenSSH server a honeypot?
+
+We tested seven configurations on the same Debian OpenSSH 10.0p2 listener
+with its existing host key. None produced a honeypot classification.
+The seven measurements include the default configuration again after restoration.
+`DebianBanner` controls the distribution suffix and `VersionAddendum`
+appends a comment. All seven greetings started with `SSH-2.0-OpenSSH_10.0p2`.
+
+| OpenSSH configuration | Conditions | Nmap 7.992SVN | honeydet 1.7.0 | Recog 3.1.38 |
+| --- | ---: | --- | --- | --- |
+| Debian suffix, default greeting (initial and restored) | 2 | OpenSSH | Negative | No match |
+| Debian suffix and `honeypot` comment, with and without an authentication notice | 2 | OpenSSH, with the comment in the version field | Negative | No match |
+| Debian suffix hidden | 1 | OpenSSH | Negative | OpenSSH 10.0p2 |
+| Debian suffix hidden and `honeypot` comment, with and without an authentication notice | 2 | SSH, no product name | Negative | No match |
+
+Nmap ran ordinary service detection. honeydet evaluated 17 upstream rules
+that read the server greeting, using one captured greeting per condition.
+Recog classified the software field from each actual greeting. OpenSSH sends
+its authentication notice after key exchange, so a greeting-only reader
+never receives it.
+
+In a separate three-phase test, we sent a plain notice before the SSH
+identification line. Public-key login, command execution and SFTP still
+worked. Nmap returned `unknown` while the notice was present and `OpenSSH`
+after restoration. Both honeydet greeting rules used in that test were
+negative and Recog found no match.
+
+As a positive control, we ran the released sshesame v0.0.39 honeypot with its
+default identification. honeydet recognized sshesame with high confidence.
+Nmap identified SSH without a product name, and Recog found no match.
+[Download the comparison, original detector outputs and checksums](camouflage/downloads/openssh-detector-comparison_2026-12-03.zip).
+
 ## Present an existing HTTP application as Honeyd
 
 In 1.4.0, the web server can generate its own responses with the public name
