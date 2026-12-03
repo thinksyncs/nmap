@@ -77,6 +77,20 @@ session="$profiles/sshd-session-sshtroll"
 
 PR #3577 のオフライン比較も SSHTroll の変化を報告しました。入力は表と同じ Nmap の観測です。[検証データ・元の出力・チェックサム](../downloads/openssh-session-profiles_2026-12-03.zip)
 
+### 認証済みのシェル出力も観測した場合
+
+同じ OpenSSH のポートとホスト鍵で、SSHTroll の公開識別とログインメッセージを別々に切り替えました。メッセージを表示する条件では `PrintMotd yes`、それ以外は `PrintMotd no` とし、Debian 13 の既存の `/etc/motd` を無編集で使いました。Nmap は認証前に接続先を観測します。もう一方の測定では、クライアントがホスト鍵を照合し、専用アカウントに鍵認証でログインして擬似端末（PTY）を要求しました。クライアントの標準出力に届いた対話シェルの表示を JSONL に記録し、SSHamble v0.5.1 の `analyze` でオフライン分類しました。
+
+| 条件 | Nmap の製品名 | SSHamble の分類 |
+| --- | --- | --- |
+| 通常（メッセージなし） | OpenSSH | `session_unknown` |
+| SSHTroll の識別名だけ | SSHTroll ssh honeypot | `session_unknown` |
+| Debian のメッセージだけ | OpenSSH | `session_known_honeypots` |
+| SSHTroll の識別名とメッセージ | SSHTroll ssh honeypot | `session_known_honeypots` |
+| 通常に復元 | OpenSSH | `session_unknown` |
+
+識別名とメッセージを有効にしても SSH と SFTP は使え、別の確認では同じ設定で 64 KiB を送受信し、復元後にも同じ内容を読み戻せました。標準の OpenSSH でもメッセージだけで SSHamble は陽性になりました。試験では PAM を無効にしています。PAM から同じメッセージを表示するサイトは通常時から陽性になり得ます。SSHamble 自身によるネットワーク収集、PTY を使わない接続、他のディストリビューションはこの比較の対象外です。[5条件の出力・測定方法・チェックサム](../downloads/openssh-dual-observer_2026-12-03.zip)
+
 ## 利用範囲
 
 別のループバック試験では、同じ親デーモンに4回の設定再読み込みを行いました。最初から接続していた SSH シェルは毎回コマンドに応答し、新規接続は切り替え後の名前を受け取り、SFTP で同じファイルを読み戻せました。運用中の systemd サービスでの更新は未検証です。

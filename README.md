@@ -6,7 +6,8 @@ Existing OpenSSH servers can add a comment to their greeting, and the package
 also provides a separate Dropbear endpoint for commands and SFTP. A ProFTPD
 configuration changes the FTP greeting. The package includes optional origin
 settings for existing WEBrick and lighttpd sites. Its runtime has no Python,
-JavaScript or Rust dependency. [Supported signals and limits](camouflage/native/README.md).
+JavaScript or Rust dependency. [Supported signals and limits](camouflage/native/README.md) ·
+[Two independent classifications on one modified OpenSSH server](#when-two-observers-classify-the-same-openssh-service-as-a-honeypot).
 
 ## Install the native Linux package
 
@@ -169,10 +170,35 @@ a testing option. The 1.6.0 package continues to use the stock greeting comment.
 [Build and test guide (日本語)](camouflage/native/openssh-session-profiles.md) ·
 [Measured SSH sessions and detector outputs](camouflage/downloads/openssh-session-profiles_2026-12-03.zip).
 
+### When two observers classify the same OpenSSH service as a honeypot
+
+On the same Debian OpenSSH listener, we enabled the SSHTroll software name
+and displayed Debian's unmodified login message with `PrintMotd yes`. Nmap
+classified the service before login. We also logged in with the existing
+test key and gave the recorded interactive shell output to the official
+SSHamble 0.5.1 offline analyzer. It classifies text in Debian's standard
+login notice as evidence of a honeypot. The two tools used separate inputs.
+
+| SSH software name | Debian login notice | Nmap 7.992SVN | SSHamble session category |
+| --- | --- | --- | --- |
+| OpenSSH (baseline and restored) | Off | OpenSSH | `session_unknown` |
+| SSHTroll | Off | **SSHTroll ssh honeypot** | `session_unknown` |
+| OpenSSH | On | OpenSSH | **`session_known_honeypots`** |
+| SSHTroll | On | **SSHTroll ssh honeypot** | **`session_known_honeypots`** |
+
+The combined setting preserved the host key, public-key authentication,
+remote commands and SFTP. A 64 KiB SFTP upload was read back byte-for-byte
+both while active and after restoration. SSHamble's result required a
+successful shell login in this test. A Debian server already displaying
+that notice can receive the same session category with its stock SSH name.
+[Five-condition results and offline replay inputs](camouflage/downloads/openssh-dual-observer_2026-12-03.zip) ·
+[SSHamble's classification code](https://github.com/runZeroInc/sshamble/blob/a5837285252b7718b947025bf48e8f83aacb7b33/cmd/cmd_analyze.go#L273-L295).
+
 ### What do detectors see with stock OpenSSH settings?
 
 We tested seven configurations on the same Debian OpenSSH 10.0p2 listener
-with its existing host key. None produced a honeypot classification.
+with its existing host key. Nmap, honeydet and Recog returned no honeypot
+classification in that test.
 The seven measurements include the default configuration again after restoration.
 `DebianBanner` controls the distribution suffix and `VersionAddendum`
 appends a comment. All seven greetings started with `SSH-2.0-OpenSSH_10.0p2`.
