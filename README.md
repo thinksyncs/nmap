@@ -164,11 +164,19 @@ Ten additional honeydet rules inspected the key exchange and returned a
 negative result in all five phases. The offered algorithms stayed the same.
 PR #3577 also reported the SSHTroll change when it read the Nmap output.
 
-The source patch and build helper target Debian's
-`1:10.0p1-7+deb13u4` build. OpenSSH documents the session-path override as
+These measurements used Debian's `1:10.0p1-7+deb13u4` build.
+OpenSSH documents the session-path override as
 a testing option. The 1.6.0 package continues to use the stock greeting comment.
 [Build and test guide (日本語)](camouflage/native/openssh-session-profiles.md) ·
 [Measured SSH sessions and detector outputs](camouflage/downloads/openssh-session-profiles_2026-12-03.zip).
+
+The Debian 13 security-update workflow is scheduled for 04:23 UTC daily
+when present on the default branch. It selects the amd64 OpenSSH candidate
+from Debian's signed package indexes, rebuilds the
+session programs and tests a loopback server with pinned host keys, SSH
+login, SFTP, Nmap and offline SSHamble analysis. A change to `kex.c`
+requires source review. Passing runs publish test binaries as Actions
+artifacts. [Workflow](.github/workflows/debian-openssh.yml) · [Run the check and find the artifacts (日本語)](camouflage/native/openssh-session-profiles.md#openssh-upgrade-ci).
 
 ### When two observers classify the same OpenSSH service as a honeypot
 
