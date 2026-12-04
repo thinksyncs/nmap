@@ -1,12 +1,18 @@
-# Debian OpenSSH の接続ごとの識別を変える試験
+# Debian OpenSSH の識別コメントと旧版からの切り替え
 
-隔離した Debian OpenSSH のリスナーに、全クライアントへ `SSH-2.0-SSHTroll` または `SSH-2.0-sshesame` と名乗らせる実験です。1.6.0 の配布済み `.deb` が提供する `VersionAddendum` はコメントを設定します。この実験では、製品名を変える2本のセッションプログラムをソースから別途ビルドします。
+現行の試験用セッションプログラムは、実際の OpenSSH 製品名と版を送り、識別行のコメント末尾に `SSHTroll` または `sshesame` を付けます。例えば Debian の標準設定では `SSH-2.0-OpenSSH_10.0p2 Debian-7+deb13u4 SSHTroll` です。全クライアントに同じ識別を提示します。この2本はソースから別途ビルドします。1.6.0 の配布済み `.deb` は標準の `VersionAddendum` を設定する方式です。
+
+**旧版をすでに使っている場合**は、修正版を新しい出力先にビルドして試験用の `SshdSessionPath` を切り替えるか、Debian 標準の `/usr/lib/openssh/sshd-session` に戻します。ファイル名は旧版と同じです。設定を検査し、サイトの運用手順に従って対象のリスナーを再読み込みまたは再起動してください。新規接続で識別行の製品名が `OpenSSH` であることを確認します。接続中のクライアントは接続開始時に決定した動作を続けるため、修正を反映するには再接続します。
+
+識別行の上限は改行を含めて255バイトです。コメントを付けると上限を超える場合は、管理者の設定を含む元の識別行をそのまま送ります。
 
 ## 対象と仕組み
 
 検証対象は Debian 13 amd64 の `openssh-server`、パッケージ版 `1:10.0p1-7+deb13u4`（実行時は `OpenSSH_10.0p2`）です。接続は Debian の `/usr/sbin/sshd`、認証は同じパッケージの `/usr/lib/openssh/sshd-auth` が担当します。
 
 グローバル設定 `SshdSessionPath` は各接続で起動するプログラムを選びます。選んだプログラムが送信した識別行を実際の鍵交換にも使うため、クライアントは通常どおりホスト鍵を照合できます。OpenSSH はこの設定を試験用としています。[OpenSSH の説明](https://github.com/openssh/openssh-portable/blob/V_10_0_P2/sshd_config.5#L1871-L1877)
+
+OpenSSH クライアントはサーバーの製品名から `no-more-sessions@openssh.com` への対応を認識します。接続共有が無効なときは、この要求によりサーバーが同じ接続上で後続のセッションチャネルを拒否します。シェルを開かず転送だけを行う `ssh -N` でも、接続共有が無効なら同じ仕組みが働きます。利用者が多重化（`ControlMaster`）を有効にした接続では、意図した追加セッションを開けます。
 
 ## ビルド
 
@@ -39,7 +45,7 @@ sh "$repo/camouflage/native/build-openssh-session-profiles.sh" \
   "$PWD/debian/build-deb" "$profiles"
 ```
 
-出力は `sshd-session-sshtroll` と `sshd-session-sshesame` です。試験設定は `VersionAddendum none` とします。コメントを設定すると識別行の末尾に付きます。[ビルドスクリプト](build-openssh-session-profiles.sh) · [OpenSSH への変更](openssh-session-ident.patch)
+出力は `sshd-session-sshtroll` と `sshd-session-sshesame` です。それぞれ Debian 標準の識別行（`DebianBanner` と `VersionAddendum` の指定を含む）の後に、空白1文字と固定のラベルを付けます。[ビルドスクリプト](build-openssh-session-profiles.sh) · [OpenSSH への変更](openssh-session-ident.patch)
 
 ## 隔離したリスナーで切り替える
 
@@ -61,9 +67,9 @@ session="$profiles/sshd-session-sshtroll"
 
 切り替えるときはこの試験プロセスを Ctrl+C で終了し、`session="$profiles/sshd-session-sshesame"` にして検査・起動を繰り返します。復元時は `session=/usr/lib/openssh/sshd-session` を指定し、同じポート・ホスト鍵・認証設定で新規接続を確認します。
 
-## 実測した結果
+## 旧版の測定記録（2026年12月3日）
 
-同じホスト鍵・ポートで、通常 → SSHTroll → 通常 → sshesame → 通常の順に試験リスナーを起動しました。各回で有効な識別は1種類です。
+以下の表と ZIP は、OpenSSH の製品名を `SSHTroll`・`sshesame` で置き換えていた旧版の記録です。実際の実装は全条件で OpenSSH でした。同じホスト鍵・ポートで、通常 → SSHTroll → 通常 → sshesame → 通常の順に試験リスナーを起動しました。
 
 | 公開識別 | Nmap 7.992SVN の製品判定 | honeydet 1.7.0 の受信専用17件 | Recog 3.1.38 の SSH 辞書 |
 | --- | --- | --- | --- |
@@ -77,7 +83,7 @@ session="$profiles/sshd-session-sshtroll"
 
 PR #3577 のオフライン比較も SSHTroll の変化を報告しました。入力は表と同じ Nmap の観測です。[検証データ・元の出力・チェックサム](../downloads/openssh-session-profiles_2026-12-03.zip)
 
-### 認証済みのシェル出力も観測した場合
+### 旧版の識別名と認証済みシェルを比較した結果
 
 同じ OpenSSH のポートとホスト鍵で、SSHTroll の公開識別とログインメッセージを別々に切り替えました。メッセージを表示する条件では `PrintMotd yes`、それ以外は `PrintMotd no` とし、Debian 13 の既存の `/etc/motd` を無編集で使いました。Nmap は認証前に接続先を観測します。もう一方の測定では、クライアントがホスト鍵を照合し、専用アカウントに鍵認証でログインして擬似端末（PTY）を要求しました。クライアントの標準出力に届いた対話シェルの表示を JSONL に記録し、SSHamble v0.5.1 の `analyze` でオフライン分類しました。
 
@@ -93,7 +99,7 @@ PR #3577 のオフライン比較も SSHTroll の変化を報告しました。�
 
 ## 利用範囲
 
-別のループバック試験では、同じ親デーモンに4回の設定再読み込みを行いました。最初から接続していた SSH シェルは毎回コマンドに応答し、新規接続は切り替え後の名前を受け取り、SFTP で同じファイルを読み戻せました。運用中の systemd サービスでの更新は未検証です。
+旧版の別のループバック試験では、同じ親デーモンに4回の設定再読み込みを行いました。最初から接続していた SSH シェルは毎回コマンドに応答し、新規接続は切り替え後の名前を受け取り、SFTP で同じファイルを読み戻せました。運用中の systemd サービスでの更新は未検証です。
 
 親 `sshd`、`sshd-session`、`sshd-auth` が情報を受け渡す内部形式は、OpenSSH のビルドに依存します。試験には、インストール済みの親デーモンと同じアーキテクチャ、Debian の修正を適用した同じソース版、同じパッケージ向けビルド設定を使います。
 
@@ -105,6 +111,6 @@ GitHub Actions の **Debian OpenSSH compatibility** は、Debian 13 amd64 の AP
 
 CI は Debian の署名済み APT 索引から `openssh-server` の候補版と対応するソースを取得します。パッケージ版が上がっても、Debian の変更を適用した `kex.c` の SHA-256 がレビュー済みの値と一致すれば、候補版の設定でビルドを続けます。値が変わった場合は `source-review-required` で停止します。`source.tsv` の版とハッシュを手がかりにソースの差分とパッチの適用箇所を調べてからレビュー済みの値を更新してください。[ビルド時の照合処理](ci/build-openssh-candidate.sh)
 
-ビルド後は隔離したループバック上で、候補版の親デーモン・認証プログラムと2本のセッションプログラムを検証します。ホスト鍵の照合、公開鍵ログイン、誤ったホスト鍵・クライアント鍵の拒否、SFTP の読み書きを確認します。さらに上の5条件について、認証前の Nmap 製品名と、認証後の端末出力を使う SSHamble のオフライン判定を表の期待値と照合します。
+ビルド後は隔離したループバック上で、候補版の親デーモン・認証プログラムと2本のセッションプログラムを検証します。ホスト鍵の照合、公開鍵ログイン、誤ったホスト鍵・クライアント鍵の拒否、SFTP の読み書きを確認します。現行の識別では Nmap の期待値は5条件とも `OpenSSH` です。認証後の端末出力を使う SSHamble の期待値は、試験環境の Debian ログインメッセージを表示した場合が `session_known_honeypots`、表示しない場合が `session_unknown` です。
 
 実行ページの **Artifacts** で `openssh-evidence-<run>-<attempt>`（30日間）を取得できます。途中で失敗しても、作成済みの検証記録があれば保存されます。全検査を通過した場合に限り、`openssh-candidate-<run>-<attempt>`（14日間）に2本のバイナリ、Debian の版、照合用ハッシュがまとまります。本番ホストへの配備は運用者が別途管理します。

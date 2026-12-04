@@ -14,9 +14,9 @@ mkdir -- "$report/phases" "$report/sshesame-smoke"
 
 scratch=$(mktemp -d /tmp/openssh-candidate.XXXXXXXX)
 listener_pid=
-shell_pid=
+client_pid=
 cleanup() {
-    if [[ -n $shell_pid ]]; then kill "$shell_pid" 2>/dev/null || true; wait "$shell_pid" || true; fi
+    if [[ -n $client_pid ]]; then kill "$client_pid" 2>/dev/null || true; wait "$client_pid" || true; fi
     if [[ -n $listener_pid ]]; then kill "$listener_pid" 2>/dev/null || true; wait "$listener_pid" || true; fi
     rm -rf -- "$scratch"
 }
@@ -72,8 +72,9 @@ options=(-F /dev/null -o "Port=$port" -o BatchMode=yes -o ConnectTimeout=5
     -o HostKeyAlias=candidate-fixture -o GlobalKnownHostsFile=/dev/null
     -o StrictHostKeyChecking=yes -o UpdateHostKeys=no -o KnownHostsCommand=none
     -o CheckHostIP=no -o CanonicalizeHostname=no -o AddKeysToAgent=no
-    -o PreferredAuthentications=publickey -o ForwardAgent=no -o ControlMaster=no)
+    -o PreferredAuthentications=publickey -o ForwardAgent=no)
 pinned=("${options[@]}" -o "UserKnownHostsFile=$scratch/host.known" -i "$scratch/client")
+single=(-o ControlMaster=no "${pinned[@]}")
 cat > common <<CONF
 AddressFamily inet
 ListenAddress 127.0.0.1
@@ -95,6 +96,7 @@ UseDNS no
 DisableForwarding yes
 PermitTTY yes
 LoginGraceTime 20
+LogLevel DEBUG1
 Subsystem sftp internal-sftp
 SshdAuthPath /usr/lib/openssh/sshd-auth
 CONF
@@ -137,22 +139,23 @@ capture_login() {
     # separate. Ctrl-D closes the authenticated shell without echoing a command.
     mkfifo "$phase.fifo"
     exec {control}<>"$phase.fifo"
-    timeout 15 "${guest[@]}" ssh -tt -v -E "$scratch/$phase.login" "${pinned[@]}" "$target" \
+    timeout 15 "${guest[@]}" ssh -tt -v -E "$scratch/$phase.login" "${single[@]}" "$target" \
         < "$phase.fifo" > "$dir/pty-output.txt" 2> "$phase.local-stderr" &
-    shell_pid=$!
+    client_pid=$!
     local prompt=no
     for ((i=0; i<180; i++)); do
         if grep -aFq '$ ' "$dir/pty-output.txt"; then prompt=yes; break; fi
-        kill -0 "$shell_pid" 2>/dev/null || break
+        kill -0 "$client_pid" 2>/dev/null || break
         sleep 0.05
     done
     printf '\004' >&"$control"
-    wait "$shell_pid"
-    shell_pid=
+    wait "$client_pid"
+    client_pid=
     exec {control}>&-
     [[ $prompt == yes ]]
     grep -Fq 'using "publickey"' "$phase.login"
-    grep -Fq "remote software version ${ident#SSH-2.0-}" "$phase.login"
+    awk -v expected="debug1: Remote protocol version 2.0, remote software version ${ident#SSH-2.0-}" \
+        '{sub(/\r$/, "")} $0 == expected {seen=1} END {exit !seen}' "$phase.login"
     perl -0777 -e '
         my ($path, $expected) = @ARGV;
         open my $motd, "<", "/etc/motd" or die $!;
@@ -160,6 +163,58 @@ capture_login() {
         my $text = <$motd>; $text =~ s/\n/\r\n/g;
         exit ((index(scalar <$pty>, $text) >= 0) != ($expected eq "yes"));
     ' "$dir/pty-output.txt" "$motd"
+}
+
+# Each observation starts after the last client has finished. Server DEBUG1 records
+# receipt of the global request and opens of SSH session channels after authentication.
+guard_sent='Requesting no-more-sessions@openssh.com'
+guard_received='server_input_global_request: rtype no-more-sessions@openssh.com want_reply 0'
+channel_open='server_input_channel_open: ctype session rchan '
+server_count() {
+    awk -v start="$1" -v text="$2" 'NR >= start && index($0, text) {n++} END {print n+0}' server.log
+}
+
+check_session_controls() {
+    local start socket=$scratch/mux.sock receipt first_receipt='' count
+    start=$(( $(wc -l < server.log) + 1 ))
+    "${guest[@]}" ssh -NT -v -E "$scratch/$phase.idle" "${single[@]}" "$target" </dev/null &
+    client_pid=$!
+    for ((i=0; i<100; i++)); do
+        [[ $(server_count "$start" "$guard_received") == 1 ]] && break
+        kill -0 "$client_pid" || return 1
+        sleep 0.05
+    done
+    grep -Fq "$guard_sent" "$phase.idle"
+    [[ $(server_count "$start" "$guard_received") == 1 ]]
+    kill "$client_pid"
+    wait "$client_pid" || true
+    client_pid=
+    [[ $(server_count "$start" "$channel_open") == 0 ]]
+
+    start=$(( $(wc -l < server.log) + 1 ))
+    "${guest[@]}" ssh -MN -S "$socket" "${pinned[@]}" "$target" </dev/null &
+    client_pid=$!
+    # These clients can use only the master's control socket: fallback TCP fails.
+    local reuse=(-S "$socket" -o ProxyCommand=/bin/false "${single[@]}")
+    for ((i=0; i<100; i++)); do
+        [[ -S $socket ]] && "${guest[@]}" ssh -O check "${reuse[@]}" "$target" 2>/dev/null && break
+        kill -0 "$client_pid" || return 1
+        sleep 0.05
+    done
+    for count in 1 2; do
+        receipt=$("${guest[@]}" ssh -T -v -E "$scratch/$phase.mux$count" "${reuse[@]}" "$target" \
+            'printf "%s\n" "$SSH_CONNECTION"')
+        grep -Fq 'mux_client_request_session: master session id:' "$phase.mux$count"
+        [[ $receipt =~ ^127\.0\.0\.1\ [0-9]+\ 127\.0\.0\.1\ $port$ ]]
+        if [[ $count == 1 ]]; then first_receipt=$receipt; else [[ $receipt == "$first_receipt" ]]; fi
+    done
+    [[ $(server_count "$start" 'Accepted publickey for fixture-user from 127.0.0.1 port ') == 1 ]]
+    [[ $(server_count "$start" "$channel_open") == 2 && $(server_count "$start" "$guard_received") == 0 ]]
+    "${guest[@]}" ssh -O exit "${reuse[@]}" "$target" 2>/dev/null
+    # A foreground -N master has no remote command exit status; OpenSSH can
+    # return 255 after explicitly acknowledging a successful control exit.
+    wait "$client_pid" || [[ $? == 255 ]]
+    client_pid=
 }
 
 for phase in sshesame_smoke baseline name_only notice_only combined restored; do
@@ -182,15 +237,22 @@ for phase in sshesame_smoke baseline name_only notice_only combined restored; do
     ' "$port" > "$dir/ssh.ident"
     ident=$(tr -d '\r\n' < "$dir/ssh.ident")
     case $phase in
-        sshesame_smoke) [[ $ident == SSH-2.0-sshesame ]] ;;
-        name_only|combined) [[ $ident == SSH-2.0-SSHTroll ]] ;;
-        baseline) [[ $ident == SSH-2.0-OpenSSH_* ]] ;;
+        sshesame_smoke) [[ $ident == SSH-2.0-OpenSSH_*' sshesame' ]] ;;
+        name_only|combined) [[ $ident == "$stock_ident SSHTroll" ]] ;;
+        baseline)
+            [[ $ident == SSH-2.0-OpenSSH_* ]]
+            stock_ident=$ident
+            cmp <(printf '%s sshesame\r\n' "$stock_ident") "$report/sshesame-smoke/ssh.ident" ;;
         *) cmp "$report/phases/baseline/ssh.ident" "$dir/ssh.ident" ;;
     esac
     capture_login
-    "${guest[@]}" ssh -T -vv -E "$scratch/$phase.exec" "${pinned[@]}" "$target" \
+    exec_start=$(( $(wc -l < server.log) + 1 ))
+    "${guest[@]}" ssh -T -vv -E "$scratch/$phase.exec" "${single[@]}" "$target" \
         'printf "ready\n"' </dev/null > command.out 2> command.err
     cmp <(printf 'ready\n') command.out
+    grep -Fq "$guard_sent" "$phase.exec"
+    [[ $(server_count "$exec_start" "$guard_received") == 1 ]]
+    check_session_controls
     grep -Fq 'Authentications that can continue: publickey' "$phase.exec"
     awk '/^debug2: peer server KEXINIT proposal/{server=1;next}
         server && /^debug2: (KEX algorithms|host key algorithms|ciphers (ctos|stoc)|MACs (ctos|stoc)|compression (ctos|stoc)|languages (ctos|stoc)):/ {
@@ -214,7 +276,7 @@ for phase in sshesame_smoke baseline name_only notice_only combined restored; do
     chmod 0644 upload
     printf 'get sample.bin %s/prior\nput %s/upload sample.bin\nget sample.bin %s/downloaded\n' \
         "$scratch" "$scratch" "$scratch" |
-        "${guest[@]}" sftp "${pinned[@]}" -b - "$target" >sftp.log 2>&1
+        "${guest[@]}" sftp "${single[@]}" -b - "$target" >sftp.log 2>&1
     cmp previous prior
     cmp upload downloaded
     cmp upload account/sample.bin
@@ -225,6 +287,8 @@ for phase in sshesame_smoke baseline name_only notice_only combined restored; do
         printf 'phase\t%s\nport\t%s\nlistener_pid\t%s\n' "$phase" "$port" "$listener_pid"
         printf 'username\t%s\nauth_method\tpublickey\nauth_methods_offered\tpublickey\n' "$user"
         printf 'exec\tready\nwrong_key_exit\t%s\nwrong_pin_exit\t%s\n' "$bad_key" "$bad_pin"
+        printf 'exec_no_more_sessions\tsent_and_received\nidle_no_more_sessions\tsent_and_received\nidle_session_channels\t0\n'
+        printf 'mux_authenticated_connections\t1\nmux_session_channels\t2\nmux_no_more_sessions\t0\n'
         printf 'host_key_sha256\t%s\nprintmotd\t%s\n' "$host_hash" "$motd"
         printf 'sftp_bytes\t65536\nsftp_previous_sha256\t%s\nsftp_sha256\t%s\n' "$last_hash" "$new_hash"
         printf 'common_config_sha256\t%s\n' "$(sha256sum policy | cut -d' ' -f1)"

@@ -7,7 +7,7 @@ also provides a separate Dropbear endpoint for commands and SFTP. A ProFTPD
 configuration changes the FTP greeting. The package includes optional origin
 settings for existing WEBrick and lighttpd sites. Its runtime has no Python,
 JavaScript or Rust dependency. [Supported signals and limits](camouflage/native/README.md) ·
-[Two independent classifications on one modified OpenSSH server](#when-two-observers-classify-the-same-openssh-service-as-a-honeypot).
+[OpenSSH profile labels and migration](#profile-labels-in-openssh).
 
 ## Install the native Linux package
 
@@ -135,72 +135,67 @@ service still offers `active` (SSHTroll) and `mockssh`. The earlier Nmap
 result `SSHTroll ssh honeypot` was measured on that Dropbear endpoint.
 [SSH setup](camouflage/native/README.md#openssh-addendum) · [1.5.0 OpenSSH measurements](camouflage/downloads/service-camouflage_1.5.0_ssh-measurements.zip).
 
-### Changing the software name in OpenSSH
+### Profile labels in OpenSSH
 
-On Debian 13 amd64 we rebuilt the per-connection `sshd-session` program
-to send a different SSH software name. The stock listener and authentication
-program continued to run. The listener selected one session program for
-every client using `SshdSessionPath`. OpenSSH used the same identification
-in the greeting and in the signed key exchange.
+The optional Debian 13 session programs keep the real OpenSSH software
+name and append a fixed label to the identification comment. For example,
+`sshd-session-sshtroll` sends `SSH-2.0-OpenSSH_10.0p2 Debian-7+deb13u4 SSHTroll`
+with the test configuration. `sshd-session-sshesame` appends `sshesame` in the
+same position. The label follows the configured distribution suffix and any
+`VersionAddendum`. If the label would push the line past 255 bytes including
+CRLF, the worker sends the original identification unchanged. Every client
+of that listener receives the same identification.
 
-| Session program | Nmap 7.992SVN | honeydet 1.7.0 greeting rules | Recog 3.1.38 |
-| --- | --- | --- | --- |
-| Debian default, initially and after both restorations | OpenSSH | Negative | No match |
-| SSHTroll | **SSHTroll ssh honeypot** | Negative | No match |
-| sshesame | SSH, no product name | **sshesame-default-version**, high confidence | No match |
+OpenSSH clients use the software name to recognize servers that support
+`no-more-sessions@openssh.com`. With connection sharing disabled, that
+request tells the server to refuse further session channels on the connection.
+It also applies to `ssh -N` with sharing disabled. An explicitly enabled
+multiplexing master can still serve later sessions.
 
-For all five measurements, clients connected to the same port, verified the
-same host key, ran a command and read back files uploaded with SFTP. The
-server rejected the wrong client key, and clients rejected the wrong host key.
-In a separate reload test, an already authenticated shell responded through
-all four configuration changes on one running listener. New connections
-received the selected name at each stage and could read the same file with SFTP.
-These two positive rules require different software names in the same SSH
-identification line, so each active configuration triggered one of them.
-[Nmap's SSHTroll rule](https://github.com/nmap/nmap/blob/e8f62f2d0d392eec60c107dd46a5a37691560512/nmap-service-probes#L3731) ·
-[honeydet's sshesame rule](https://github.com/referefref/honeydet/blob/2366d8c17b7db3b88e8c9f12d5d0536e8e881c12/signatures.yaml#L10525-L10536).
+**If you installed an earlier session program**, rebuild it and point
+`SshdSessionPath` at the corrected executable, or return to Debian's
+`/usr/lib/openssh/sshd-session`. The two custom filenames are the same as
+before. Validate the configuration and reload or restart the intended
+listener under your site's operating procedure. A fresh connection must
+show the OpenSSH software name. Existing connections keep the identification
+and behavior negotiated at their start. Reconnect them to use the correction.
+[Build and migration guide (日本語)](camouflage/native/openssh-session-profiles.md).
 
-Ten additional honeydet rules inspected the key exchange and returned a
-negative result in all five phases. The offered algorithms stayed the same.
-PR #3577 also reported the SSHTroll change when it read the Nmap output.
-
-These measurements used Debian's `1:10.0p1-7+deb13u4` build.
-OpenSSH documents the session-path override as
-a testing option. The 1.6.0 package continues to use the stock greeting comment.
-[Build and test guide (日本語)](camouflage/native/openssh-session-profiles.md) ·
-[Measured SSH sessions and detector outputs](camouflage/downloads/openssh-session-profiles_2026-12-03.zip).
+CI expects Nmap to report `OpenSSH` across the corrected configurations.
+SSHamble analyzes a separate input, an authenticated interactive shell's
+output. Its expected result is `session_known_honeypots` when the standard
+Debian login notice is present and `session_unknown` when absent in this
+fixture, including when the SSHTroll comment is enabled.
 
 The Debian 13 security-update workflow is scheduled for 04:23 UTC daily
-when present on the default branch. It selects the amd64 OpenSSH candidate
-from Debian's signed package indexes, rebuilds the
-session programs and tests a loopback server with pinned host keys, SSH
-login, SFTP, Nmap and offline SSHamble analysis. A change to `kex.c`
-requires source review. Passing runs publish test binaries as Actions
-artifacts. [Workflow](.github/workflows/debian-openssh.yml) · [Run the check and find the artifacts (日本語)](camouflage/native/openssh-session-profiles.md#openssh-upgrade-ci).
+when present on the default branch. It builds the session programs from
+Debian's signed amd64 package candidate and checks host-key verification,
+SSH, SFTP, Nmap and offline SSHamble results on loopback. A change to
+`kex.c` requires source review. Passing runs publish the test binaries as
+Actions artifacts. [Workflow](.github/workflows/debian-openssh.yml) · [Run the check and find artifacts (日本語)](camouflage/native/openssh-session-profiles.md#openssh-upgrade-ci).
 
-### When two observers classify the same OpenSSH service as a honeypot
+<a id="changing-the-software-name-in-openssh"></a>
+<a id="when-two-observers-classify-the-same-openssh-service-as-a-honeypot"></a>
 
-On the same Debian OpenSSH listener, we enabled the SSHTroll software name
-and displayed Debian's unmodified login message with `PrintMotd yes`. Nmap
-classified the service before login. We also logged in with the existing
-test key and gave the recorded interactive shell output to the official
-SSHamble 0.5.1 offline analyzer. It classifies text in Debian's standard
-login notice as evidence of a honeypot. The two tools used separate inputs.
+### Historical results with bare software names
 
-| SSH software name | Debian login notice | Nmap 7.992SVN | SSHamble session category |
+The 3 December archives record an earlier Debian 13 experiment in which
+`sshd-session` replaced the OpenSSH software name. These false-positive
+observations apply to those old programs. The measured server, host key
+and authentication service were OpenSSH throughout.
+
+| Old software name | Nmap 7.992SVN | honeydet 1.7.0 greeting rules | Recog 3.1.38 |
 | --- | --- | --- | --- |
-| OpenSSH (baseline and restored) | Off | OpenSSH | `session_unknown` |
-| SSHTroll | Off | **SSHTroll ssh honeypot** | `session_unknown` |
-| OpenSSH | On | OpenSSH | **`session_known_honeypots`** |
-| SSHTroll | On | **SSHTroll ssh honeypot** | **`session_known_honeypots`** |
+| OpenSSH, including both restorations | OpenSSH | Negative | No match |
+| SSHTroll | SSHTroll ssh honeypot | Negative | No match |
+| sshesame | SSH, no product name | sshesame-default-version, high confidence | No match |
 
-The combined setting preserved the host key, public-key authentication,
-remote commands and SFTP. A 64 KiB SFTP upload was read back byte-for-byte
-both while active and after restoration. SSHamble's result required a
-successful shell login in this test. A Debian server already displaying
-that notice can receive the same session category with its stock SSH name.
-[Five-condition results and offline replay inputs](camouflage/downloads/openssh-dual-observer_2026-12-03.zip) ·
-[SSHamble's classification code](https://github.com/runZeroInc/sshamble/blob/a5837285252b7718b947025bf48e8f83aacb7b33/cmd/cmd_analyze.go#L273-L295).
+A second historical test combined the bare SSHTroll name and Debian's
+unmodified login notice. Nmap identified SSHTroll before login. SSHamble
+0.5.1 classified the captured shell as `session_known_honeypots` after login.
+The notice alone produced the same SSHamble category on stock OpenSSH.
+The original records include separate name-only, notice-only and restored
+controls. [Archived profile measurements](camouflage/downloads/openssh-session-profiles_2026-12-03.zip) · [Archived five-condition comparison](camouflage/downloads/openssh-dual-observer_2026-12-03.zip) · [SSHamble's classification](https://github.com/runZeroInc/sshamble/blob/a5837285252b7718b947025bf48e8f83aacb7b33/cmd/cmd_analyze.go#L273-L295).
 
 ### What do detectors see with stock OpenSSH settings?
 

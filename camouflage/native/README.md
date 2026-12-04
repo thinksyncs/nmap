@@ -187,7 +187,7 @@ sudo ln -sT -- "$asset" "$site_root/robots.txt"
 
 ## SSH
 
-Debian OpenSSH の親デーモンと認証処理を使ったまま、隔離リスナーの公開識別を `SSHTroll` または `sshesame` に切り替えるソース実験もあります。Debian 13 amd64 の特定の版について、通常の SSH・SFTP と各ツールの判定を実測しました。[ビルド、切り替え、復元と検証結果](openssh-session-profiles.md)
+Debian OpenSSH のソース実験では、製品名 `OpenSSH` を保ったまま識別行のコメントに `SSHTroll` または `sshesame` を付けます。製品名を置き換えていた旧セッションプログラムを使用中なら、修正版への切り替えか Debian 標準への復元が必要です。[ビルド、旧版からの切り替え、過去の測定記録](openssh-session-profiles.md)
 
 <a id="openssh-addendum"></a>
 
