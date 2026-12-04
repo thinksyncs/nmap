@@ -47,9 +47,9 @@ profile-sessions:
 	@test "$$(dpkg-parsechangelog -l "$(srcdir)/debian/changelog" -SVersion)" = "$$PROFILE_SOURCE_VERSION" || { echo "This helper requires Debian openssh $$PROFILE_SOURCE_VERSION" >&2; exit 1; }
 	@cd "$(srcdir)" && printf '%s  kex.c\n' "$$PROFILE_KEX_SHA256" | sha256sum --check --status || { echo 'Unexpected Debian kex.c source' >&2; exit 1; }
 	@patch --batch --fuzz=0 --silent -o "$$PROFILE_WORK/kex.c" "$(srcdir)/kex.c" "$$PROFILE_PATCH"
-	@set -e; for software in SSHTroll sshesame; do \
-		name=$$(printf '%s' "$$software" | tr '[:upper:]' '[:lower:]'); \
-		$(CC) $(CFLAGS) $(CPPFLAGS) "-ffile-prefix-map=$$PROFILE_WORK=." "-DSSHD_SERVER_SOFTWARE=\"$$software\"" -c "$$PROFILE_WORK/kex.c" -o "$$PROFILE_WORK/kex.o"; \
+	@set -e; for profile in SSHTroll sshesame; do \
+		name=$$(printf '%s' "$$profile" | tr '[:upper:]' '[:lower:]'); \
+		$(CC) $(CFLAGS) $(CPPFLAGS) "-ffile-prefix-map=$$PROFILE_WORK=." "-DSSHD_SERVER_PROFILE=\"$$profile\"" -c "$$PROFILE_WORK/kex.c" -o "$$PROFILE_WORK/kex.o"; \
 		$(LD) -o "$$PROFILE_WORK/out/sshd-session-$$name" $(SSHD_SESSION_OBJS) "$$PROFILE_WORK/kex.o" $(LDFLAGS) -lssh -lopenbsd-compat $(SSHDLIBS) $(LIBS) $(GSSLIBS) $(K5LIBS) $(CHANNELLIBS) $(LIBWTMPDB); \
 	done
 MAKE

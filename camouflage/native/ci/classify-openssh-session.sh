@@ -7,11 +7,12 @@ if [[ $# != 3 || ! $3 =~ ^[1-9][0-9]{0,4}$ ]] || (( $3 > 65535 )); then
 fi
 phase=$2
 port=$3
+# Preserving the real SSH software identity is required for native OpenSSH
+# client protections. Only the post-login observer varies with the MOTD.
+expected_product=OpenSSH
 case $phase in
-    baseline|restored) expected_product='OpenSSH'; expected_session=session_unknown ;;
-    name_only) expected_product='SSHTroll ssh honeypot'; expected_session=session_unknown ;;
-    notice_only) expected_product='OpenSSH'; expected_session=session_known_honeypots ;;
-    combined) expected_product='SSHTroll ssh honeypot'; expected_session=session_known_honeypots ;;
+    baseline|name_only|restored) expected_session=session_unknown ;;
+    notice_only|combined) expected_session=session_known_honeypots ;;
     *) echo "Unknown SSH fixture phase: $phase" >&2; exit 2 ;;
 esac
 ci=$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")

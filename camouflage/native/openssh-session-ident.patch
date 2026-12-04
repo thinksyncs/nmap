@@ -1,24 +1,19 @@
 --- a/kex.c
 +++ b/kex.c
-@@ -1249,14 +1249,20 @@
- 	    ssh->kex->client_version : ssh->kex->server_version;
- 	char *our_version_string = NULL, *peer_version_string = NULL;
- 	char *cp, *remote_version = NULL;
-+	const char *software_version = debian_banner ?
-+	    SSH_RELEASE : SSH_RELEASE_MINIMUM;
- 
-+#ifdef SSHD_SERVER_SOFTWARE
-+	if (ssh->kex->server)
-+		software_version = SSHD_SERVER_SOFTWARE;
+@@ -1266,2 +1266,16 @@ kex_exchange_identification
+
++#ifdef SSHD_SERVER_PROFILE
++	/* Preserve the original line when the comment would exceed RFC 4253. */
++	if (ssh->kex->server && sshbuf_len(our_version) +
++	    sizeof(" " SSHD_SERVER_PROFILE) - 1 <= 255) {
++		if ((r = sshbuf_consume_end(our_version, 2)) != 0 ||
++		    (r = sshbuf_putf(our_version, " %s\r\n",
++		    SSHD_SERVER_PROFILE)) != 0) {
++			oerrno = errno;
++			error_fr(r, "append server profile");
++			goto out;
++		}
++	}
 +#endif
- 	/* Prepare and send our banner */
- 	sshbuf_reset(our_version);
- 	if (version_addendum != NULL && *version_addendum == '\0')
- 		version_addendum = NULL;
- 	if ((r = sshbuf_putf(our_version, "SSH-%d.%d-%s%s%s\r\n",
- 	    PROTOCOL_MAJOR_2, PROTOCOL_MINOR_2,
--	    debian_banner ? SSH_RELEASE : SSH_RELEASE_MINIMUM,
-+	    software_version,
- 	    version_addendum == NULL ? "" : " ",
- 	    version_addendum == NULL ? "" : version_addendum)) != 0) {
- 		oerrno = errno;
++
+ 	if (atomicio(vwrite, ssh_packet_get_connection_out(ssh),
