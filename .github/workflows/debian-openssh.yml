@@ -1,0 +1,120 @@
+name: Debian OpenSSH compatibility
+
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+  push:
+    branches: [master, feat/native-service-package]
+    paths:
+      - '.github/workflows/debian-openssh.yml'
+      - 'camouflage/native/ci/**'
+      - 'camouflage/native/build-openssh-session-profiles.sh'
+      - 'camouflage/native/openssh-session-ident.patch'
+  pull_request:
+    paths:
+      - '.github/workflows/debian-openssh.yml'
+      - 'camouflage/native/ci/**'
+      - 'camouflage/native/build-openssh-session-profiles.sh'
+      - 'camouflage/native/openssh-session-ident.patch'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: debian-openssh-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  compatibility:
+    runs-on: ubuntu-24.04
+    container: debian:trixie-slim
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      WORK: /var/tmp/openssh-candidate
+      OPENSSH_DETECTORS_DIR: /var/tmp/openssh-observers
+    steps:
+      - name: Refresh signed Debian stable and security indexes
+        run: |
+          printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d
+          chmod 755 /usr/sbin/policy-rc.d
+          sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.sources
+          apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=3 update
+          apt-get install -y --no-install-recommends ca-certificates git curl flex bison libxml2-utils libnss-wrapper
+
+      - name: Check out the triggering commit over HTTPS
+        env:
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_SYSTEM: /dev/null
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_ALLOW_PROTOCOL: https
+          GIT_SSH_COMMAND: /bin/false
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          safe_git() { git -c safe.directory="$GITHUB_WORKSPACE" -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
+          safe_git init --quiet .
+          safe_git fetch --quiet --no-tags --depth=1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          safe_git checkout --quiet --detach FETCH_HEAD
+          test "$(safe_git rev-parse HEAD)" = "$GITHUB_SHA"
+
+      - name: Build matching session programs from the APT candidate
+        run: bash camouflage/native/ci/build-openssh-candidate.sh "$WORK"
+
+      - name: Prepare the fixed detector versions
+        run: |
+          bash camouflage/native/ci/prepare-openssh-detectors.sh "$OPENSSH_DETECTORS_DIR"
+          cp "$OPENSSH_DETECTORS_DIR/SHA256SUMS" "$WORK/report/detectors.sha256"
+
+      - name: Check SSH, SFTP, both classifications and restoration
+        run: bash camouflage/native/ci/test-openssh-candidate.sh "$WORK"
+
+      - name: Summarize the candidate and test outcome
+        if: ${{ always() }}
+        run: |
+          if [[ -s "$WORK/report/source.tsv" ]]; then
+            awk -F '\t' 'NR==2 {print "Debian OpenSSH candidate `" $2 "` (" $1 "), previously reviewed source `" $4 "`."}' \
+              "$WORK/report/source.tsv" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [[ -s "$WORK/report/build-status.txt" ]]; then
+            printf 'Source build status: `%s`.\n' "$(cat "$WORK/report/build-status.txt")" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          {
+            echo
+            echo '| Phase | Nmap product | SSHamble session category |'
+            echo '| --- | --- | --- |'
+            for phase in baseline name_only notice_only combined restored; do
+              tsv="$WORK/report/phases/$phase/detectors/results.tsv"
+              if [[ -s "$tsv" ]]; then
+                awk -F '\t' 'NR==2 {print "| " $1 " | " $3 " | " $4 " |"}' "$tsv"
+              else
+                printf '| %s | Incomplete | Incomplete |\n' "$phase"
+              fi
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save test evidence, including incomplete runs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: openssh-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: /var/tmp/openssh-candidate/report/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Bundle the tested workers with their Debian version and checksums
+        run: |
+          tar -C "$WORK" -czf "$WORK/openssh-session-candidate.tar.gz" \
+            profiles/sshd-session-sshtroll profiles/sshd-session-sshesame \
+            report/source.tsv report/build-status.txt report/workers.sha256
+
+      - name: Save the candidate after all compatibility checks pass
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: openssh-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: /var/tmp/openssh-candidate/openssh-session-candidate.tar.gz
+          if-no-files-found: error
+          retention-days: 14

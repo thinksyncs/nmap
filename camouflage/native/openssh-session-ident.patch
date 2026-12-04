@@ -1,0 +1,24 @@
+--- a/kex.c
++++ b/kex.c
+@@ -1249,14 +1249,20 @@
+ 	    ssh->kex->client_version : ssh->kex->server_version;
+ 	char *our_version_string = NULL, *peer_version_string = NULL;
+ 	char *cp, *remote_version = NULL;
++	const char *software_version = debian_banner ?
++	    SSH_RELEASE : SSH_RELEASE_MINIMUM;
+ 
++#ifdef SSHD_SERVER_SOFTWARE
++	if (ssh->kex->server)
++		software_version = SSHD_SERVER_SOFTWARE;
++#endif
+ 	/* Prepare and send our banner */
+ 	sshbuf_reset(our_version);
+ 	if (version_addendum != NULL && *version_addendum == '\0')
+ 		version_addendum = NULL;
+ 	if ((r = sshbuf_putf(our_version, "SSH-%d.%d-%s%s%s\r\n",
+ 	    PROTOCOL_MAJOR_2, PROTOCOL_MINOR_2,
+-	    debian_banner ? SSH_RELEASE : SSH_RELEASE_MINIMUM,
++	    software_version,
+ 	    version_addendum == NULL ? "" : " ",
+ 	    version_addendum == NULL ? "" : version_addendum)) != 0) {
+ 		oerrno = errno;
