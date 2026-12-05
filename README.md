@@ -1,5 +1,7 @@
 # Honeypot camouflage for HTTP, SSH and FTP
 
+> **Managed OpenSSH 1.0.0 for Debian 13 amd64.** The optional client and server packages give a dedicated OpenSSH listener the SSHTroll identity while it serves SSH and SFTP. Enroll the clients first so they request OpenSSH's additional-session restriction. [Install and roll back (English)](camouflage/native/managed-openssh/README.md) · [導入と復元（日本語）](camouflage/native/managed-openssh/README-ja.md) · [Debian packages, checksums and measurements](https://github.com/thinksyncs/nmap/releases/tag/managed-openssh-v1.0.0)
+
 The native Linux package lets HTTP, SSH and FTP services present themselves
 as honeypots while serving clients. HAProxy forwards HTTP to your application.
 Existing OpenSSH servers can add a comment to their greeting, and the package

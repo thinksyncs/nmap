@@ -1,0 +1,132 @@
+--- a/readconf.h
++++ b/readconf.h
+@@ -138,6 +138,7 @@
+ 
+ 	char	*control_path;
+ 	int	control_master;
++	int	request_no_more_sessions;
+ 	int     control_persist; /* ControlPersist flag */
+ 	int     control_persist_timeout; /* ControlPersist timeout (seconds) */
+ 
+@@ -210,6 +211,9 @@
+ #define SSHCTL_MASTER_ASK	3
+ #define SSHCTL_MASTER_AUTO_ASK	4
+ 
++#define REQUEST_NO_MORE_SESSIONS_AUTO	0
++#define REQUEST_NO_MORE_SESSIONS_YES	1
++
+ #define REQUEST_TTY_AUTO	0
+ #define REQUEST_TTY_NO		1
+ #define REQUEST_TTY_YES		2
+--- a/readconf.c
++++ b/readconf.c
+@@ -170,6 +170,7 @@
+ 	oGssServerIdentity, oGssKexAlgorithms,
+ 	oServerAliveInterval, oServerAliveCountMax, oIdentitiesOnly,
+ 	oSendEnv, oSetEnv, oControlPath, oControlMaster, oControlPersist,
++	oRequestNoMoreSessions,
+ 	oHashKnownHosts,
+ 	oTunnel, oTunnelDevice,
+ 	oLocalCommand, oPermitLocalCommand, oRemoteCommand,
+@@ -310,6 +311,7 @@
+ 	{ "setenv", oSetEnv },
+ 	{ "controlpath", oControlPath },
+ 	{ "controlmaster", oControlMaster },
++	{ "requestnomoresessions", oRequestNoMoreSessions },
+ 	{ "controlpersist", oControlPersist },
+ 	{ "hashknownhosts", oHashKnownHosts },
+ 	{ "include", oInclude },
+@@ -1070,6 +1072,11 @@
+ 	{ "autoask",			SSHCTL_MASTER_AUTO_ASK },
+ 	{ NULL, -1 }
+ };
++static const struct multistate multistate_request_no_more_sessions[] = {
++	{ "auto",	REQUEST_NO_MORE_SESSIONS_AUTO },
++	{ "yes",	REQUEST_NO_MORE_SESSIONS_YES },
++	{ NULL, -1 }
++};
+ static const struct multistate multistate_tunnel[] = {
+ 	{ "ethernet",			SSH_TUNMODE_ETHERNET },
+ 	{ "point-to-point",		SSH_TUNMODE_POINTOPOINT },
+@@ -2045,6 +2052,11 @@
+ 		multistate_ptr = multistate_controlmaster;
+ 		goto parse_multistate;
+ 
++	case oRequestNoMoreSessions:
++		intptr = &options->request_no_more_sessions;
++		multistate_ptr = multistate_request_no_more_sessions;
++		goto parse_multistate;
++
+ 	case oControlPersist:
+ 		/* no/false/yes/true, or a time spec */
+ 		intptr = &options->control_persist;
+@@ -2797,6 +2809,7 @@
+ 	options->num_setenv = 0;
+ 	options->control_path = NULL;
+ 	options->control_master = -1;
++	options->request_no_more_sessions = -1;
+ 	options->control_persist = -1;
+ 	options->control_persist_timeout = 0;
+ 	options->hash_known_hosts = -1;
+@@ -3004,6 +3017,8 @@
+ 		options->server_alive_count_max = 3;
+ 	if (options->control_master == -1)
+ 		options->control_master = 0;
++	if (options->request_no_more_sessions == -1)
++		options->request_no_more_sessions = REQUEST_NO_MORE_SESSIONS_AUTO;
+ 	if (options->control_persist == -1) {
+ 		options->control_persist = 0;
+ 		options->control_persist_timeout = 0;
+@@ -3625,6 +3640,8 @@
+ 		return fmt_multistate_int(val, multistate_strict_hostkey);
+ 	case oControlMaster:
+ 		return fmt_multistate_int(val, multistate_controlmaster);
++	case oRequestNoMoreSessions:
++		return fmt_multistate_int(val, multistate_request_no_more_sessions);
+ 	case oTunnel:
+ 		return fmt_multistate_int(val, multistate_tunnel);
+ 	case oRequestTTY:
+@@ -3784,6 +3801,7 @@
+ 	dump_cfg_fmtint(oCheckHostIP, o->check_host_ip);
+ 	dump_cfg_fmtint(oCompression, o->compression);
+ 	dump_cfg_fmtint(oControlMaster, o->control_master);
++	dump_cfg_fmtint(oRequestNoMoreSessions, o->request_no_more_sessions);
+ 	dump_cfg_fmtint(oEnableSSHKeysign, o->enable_ssh_keysign);
+ 	dump_cfg_fmtint(oClearAllForwardings, o->clear_forwardings);
+ 	dump_cfg_fmtint(oExitOnForwardFailure, o->exit_on_forward_failure);
+--- a/ssh.c
++++ b/ssh.c
+@@ -2308,7 +2308,8 @@
+ 
+ 	/* If we don't expect to open a new session, then disallow it */
+ 	if (options.control_master == SSHCTL_MASTER_NO &&
+-	    (ssh->compat & SSH_NEW_OPENSSH)) {
++	    ((ssh->compat & SSH_NEW_OPENSSH) ||
++	    options.request_no_more_sessions == REQUEST_NO_MORE_SESSIONS_YES)) {
+ 		debug("Requesting no-more-sessions@openssh.com");
+ 		if ((r = sshpkt_start(ssh, SSH2_MSG_GLOBAL_REQUEST)) != 0 ||
+ 		    (r = sshpkt_put_cstring(ssh,
+--- a/ssh_config.5
++++ b/ssh_config.5
+@@ -1896,6 +1896,21 @@
+ .Cm GatewayPorts
+ option is enabled (see
+ .Xr sshd_config 5 ) .
++.It Cm RequestNoMoreSessions
++Specifies when to send the
++.Dq no-more-sessions@openssh.com
++global request on a connection with
++.Cm ControlMaster
++set to
++.Cm no .
++The default,
++.Cm auto ,
++sends the request when the server identification indicates support.
++The value
++.Cm yes
++requests it for any server in the selected configuration block.
++Use this setting for hosts known to support the request.
++Multiplexing masters continue to allow additional sessions.
+ .It Cm RequestTTY
+ Specifies whether to request a pseudo-tty for the session.
+ The argument may be one of:

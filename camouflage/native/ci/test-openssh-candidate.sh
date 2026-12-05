@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Run in Debian's candidate-build environment after building the two sshd-session profiles.
+# Run in Debian's candidate-build environment with the selected SSH artifacts.
 set -euo pipefail
 umask 077
-if [[ $# != 1 || $1 != /* ]]; then
-    echo "Usage: $0 ABSOLUTE_WORK_DIRECTORY" >&2
+mode=${2-}
+if [[ $# -lt 1 || $# -gt 2 || $1 != /* || ($# == 2 && $mode != --managed-pair) ]]; then
+    echo "Usage: $0 ABSOLUTE_WORK_DIRECTORY [--managed-pair]" >&2
     exit 2
 fi
 work=$(realpath -e -- "$1")
@@ -24,9 +25,21 @@ trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 cd "$scratch"
 mkdir account
-for name in sshtroll sshesame; do
-    install -m 0755 -- "$work/profiles/sshd-session-$name" "sshd-session-$name"
-done
+client=/usr/bin/ssh
+phases=(baseline name_only notice_only combined)
+if [[ $mode == --managed-pair ]]; then
+    client=$scratch/ssh-managed
+    active_session=$scratch/sshd-session-managed
+    install -m 0755 -- "$work/pair/ssh-managed" "$client"
+    install -m 0755 -- "$work/pair/sshd-session-managed" "$active_session"
+else
+    active_session=$scratch/sshd-session-sshtroll
+    phases+=(sshesame_name_only sshesame_combined)
+    for name in sshtroll sshesame; do
+        install -m 0755 -- "$work/profiles/sshd-session-$name" "sshd-session-$name"
+    done
+fi
+phases+=(restored)
 # sshd executes stock sshd-auth. Only the session executable and PrintMotd vary.
 stock=/usr/lib/openssh/sshd-session
 listener=/usr/sbin/sshd
@@ -73,8 +86,16 @@ options=(-F /dev/null -o "Port=$port" -o BatchMode=yes -o ConnectTimeout=5
     -o StrictHostKeyChecking=yes -o UpdateHostKeys=no -o KnownHostsCommand=none
     -o CheckHostIP=no -o CanonicalizeHostname=no -o AddKeysToAgent=no
     -o PreferredAuthentications=publickey -o ForwardAgent=no)
+if [[ $mode == --managed-pair ]]; then
+    options+=(-o RequestNoMoreSessions=yes)
+fi
 pinned=("${options[@]}" -o "UserKnownHostsFile=$scratch/host.known" -i "$scratch/client")
 single=(-o ControlMaster=no "${pinned[@]}")
+if [[ $mode == --managed-pair ]]; then
+    "${guest[@]}" "$client" -G "${single[@]}" "$target" 2>client-config.log |
+        awk '$1 == "requestnomoresessions" || $1 == "stricthostkeychecking" {print $1 "\t" $2}' \
+        > "$report/managed-client-options.tsv"
+fi
 cat > common <<CONF
 AddressFamily inet
 ListenAddress 127.0.0.1
@@ -139,7 +160,7 @@ capture_login() {
     # separate. Ctrl-D closes the authenticated shell without echoing a command.
     mkfifo "$phase.fifo"
     exec {control}<>"$phase.fifo"
-    timeout 15 "${guest[@]}" ssh -tt -v -E "$scratch/$phase.login" "${single[@]}" "$target" \
+    timeout 15 "${guest[@]}" "$client" -tt -v -E "$scratch/$phase.login" "${single[@]}" "$target" \
         < "$phase.fifo" > "$dir/pty-output.txt" 2> "$phase.local-stderr" &
     client_pid=$!
     local prompt=no
@@ -177,7 +198,7 @@ server_count() {
 check_session_controls() {
     local start socket=$scratch/mux.sock receipt first_receipt='' count
     start=$(( $(wc -l < server.log) + 1 ))
-    "${guest[@]}" ssh -NT -v -E "$scratch/$phase.idle" "${single[@]}" "$target" </dev/null &
+    "${guest[@]}" "$client" -NT -v -E "$scratch/$phase.idle" "${single[@]}" "$target" </dev/null &
     client_pid=$!
     for ((i=0; i<100; i++)); do
         [[ $(server_count "$start" "$guard_received") == 1 ]] && break
@@ -192,17 +213,17 @@ check_session_controls() {
     [[ $(server_count "$start" "$channel_open") == 0 ]]
 
     start=$(( $(wc -l < server.log) + 1 ))
-    "${guest[@]}" ssh -MN -S "$socket" "${pinned[@]}" "$target" </dev/null &
+    "${guest[@]}" "$client" -MN -S "$socket" "${pinned[@]}" "$target" </dev/null &
     client_pid=$!
     # These clients can use only the master's control socket: fallback TCP fails.
     local reuse=(-S "$socket" -o ProxyCommand=/bin/false "${single[@]}")
     for ((i=0; i<100; i++)); do
-        [[ -S $socket ]] && "${guest[@]}" ssh -O check "${reuse[@]}" "$target" 2>/dev/null && break
+        [[ -S $socket ]] && "${guest[@]}" "$client" -O check "${reuse[@]}" "$target" 2>/dev/null && break
         kill -0 "$client_pid" || return 1
         sleep 0.05
     done
     for count in 1 2; do
-        receipt=$("${guest[@]}" ssh -T -v -E "$scratch/$phase.mux$count" "${reuse[@]}" "$target" \
+        receipt=$("${guest[@]}" "$client" -T -v -E "$scratch/$phase.mux$count" "${reuse[@]}" "$target" \
             'printf "%s\n" "$SSH_CONNECTION"')
         grep -Fq 'mux_client_request_session: master session id:' "$phase.mux$count"
         [[ $receipt =~ ^127\.0\.0\.1\ [0-9]+\ 127\.0\.0\.1\ $port$ ]]
@@ -210,20 +231,20 @@ check_session_controls() {
     done
     [[ $(server_count "$start" 'Accepted publickey for fixture-user from 127.0.0.1 port ') == 1 ]]
     [[ $(server_count "$start" "$channel_open") == 2 && $(server_count "$start" "$guard_received") == 0 ]]
-    "${guest[@]}" ssh -O exit "${reuse[@]}" "$target" 2>/dev/null
+    "${guest[@]}" "$client" -O exit "${reuse[@]}" "$target" 2>/dev/null
     # A foreground -N master has no remote command exit status; OpenSSH can
     # return 255 after explicitly acknowledging a successful control exit.
     wait "$client_pid" || [[ $? == 255 ]]
     client_pid=
 }
 
-for phase in baseline name_only notice_only combined sshesame_name_only sshesame_combined restored; do
+for phase in "${phases[@]}"; do
     session=$stock
     suffix=
     motd=no
     dir=$report/phases/$phase
     case $phase in
-        name_only|combined) session=$scratch/sshd-session-sshtroll; suffix=' SSHTroll' ;;
+        name_only|combined) session=$active_session; suffix=' SSHTroll' ;;
         sshesame_name_only|sshesame_combined) session=$scratch/sshd-session-sshesame; suffix=' sshesame' ;;
     esac
     case $phase in notice_only|combined|sshesame_combined) motd=yes ;; esac
@@ -240,12 +261,14 @@ for phase in baseline name_only notice_only combined sshesame_name_only sshesame
     if [[ $phase == baseline ]]; then
         [[ $ident == SSH-2.0-OpenSSH_* ]]
         stock_ident=$ident
+    elif [[ $mode == --managed-pair && $session == "$active_session" ]]; then
+        cmp <(printf 'SSH-2.0-SSHTroll\r\n') "$dir/ssh.ident"
     else
         cmp <(printf '%s%s\r\n' "$stock_ident" "$suffix") "$dir/ssh.ident"
     fi
     capture_login
     exec_start=$(( $(wc -l < server.log) + 1 ))
-    "${guest[@]}" ssh -T -vv -E "$scratch/$phase.exec" "${single[@]}" "$target" \
+    "${guest[@]}" "$client" -T -vv -E "$scratch/$phase.exec" "${single[@]}" "$target" \
         'printf "ready\n"' </dev/null > command.out 2> command.err
     cmp <(printf 'ready\n') command.out
     grep -Fq "$guard_sent" "$phase.exec"
@@ -262,10 +285,10 @@ for phase in baseline name_only notice_only combined sshesame_name_only sshesame
         cmp "$report/phases/baseline/server-kex.tsv" "$dir/server-kex.tsv"
     fi
     bad_key=0
-    "${guest[@]}" ssh -T "${options[@]}" -o "UserKnownHostsFile=$scratch/host.known" -i "$scratch/wrong" \
+    "${guest[@]}" "$client" -T "${options[@]}" -o "UserKnownHostsFile=$scratch/host.known" -i "$scratch/wrong" \
         "$target" true </dev/null >/dev/null 2> wrong-key.log || bad_key=$?
     bad_pin=0
-    "${guest[@]}" ssh -T "${options[@]}" -o "UserKnownHostsFile=$scratch/wrong.known" -i "$scratch/client" \
+    "${guest[@]}" "$client" -T "${options[@]}" -o "UserKnownHostsFile=$scratch/wrong.known" -i "$scratch/client" \
         "$target" true </dev/null >/dev/null 2> wrong-pin.log || bad_pin=$?
     [[ $bad_key == 255 && $bad_pin == 255 ]]
     grep -Fq 'Permission denied' wrong-key.log
@@ -274,7 +297,7 @@ for phase in baseline name_only notice_only combined sshesame_name_only sshesame
     chmod 0644 upload
     printf 'get sample.bin %s/prior\nput %s/upload sample.bin\nget sample.bin %s/downloaded\n' \
         "$scratch" "$scratch" "$scratch" |
-        "${guest[@]}" sftp "${single[@]}" -b - "$target" >sftp.log 2>&1
+        "${guest[@]}" /usr/bin/sftp -S "$client" "${single[@]}" -b - "$target" >sftp.log 2>&1
     cmp previous prior
     cmp upload downloaded
     cmp upload account/sample.bin
@@ -290,6 +313,10 @@ for phase in baseline name_only notice_only combined sshesame_name_only sshesame
         printf 'host_key_sha256\t%s\nprintmotd\t%s\n' "$host_hash" "$motd"
         printf 'sftp_bytes\t65536\nsftp_previous_sha256\t%s\nsftp_sha256\t%s\n' "$last_hash" "$new_hash"
         printf 'common_config_sha256\t%s\n' "$(sha256sum policy | cut -d' ' -f1)"
+        if [[ $mode == --managed-pair ]]; then
+            printf 'client_sha256\t%s\nsession_sha256\t%s\n' \
+                "$(sha256sum "$client" | cut -d' ' -f1)" "$(sha256sum "$session" | cut -d' ' -f1)"
+        fi
     } > "$dir/application.tsv"
     bash "$ci/classify-openssh-session.sh" "$dir" "$phase" "$port"
 done

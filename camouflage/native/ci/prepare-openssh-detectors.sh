@@ -20,9 +20,13 @@ trap 'rm -rf -- "$work"' EXIT
 revision=e8f62f2d0d392eec60c107dd46a5a37691560512
 curl --fail --silent --show-error --location --retry 3 \
     "https://codeload.github.com/nmap/nmap/tar.gz/$revision" -o "$work/nmap.tar.gz"
-curl --fail --silent --show-error --location --retry 3 \
+if ! curl --fail --silent --show-error --location --retry 3 \
     -H 'Accept: application/octet-stream' \
-    'https://api.github.com/repos/runZeroInc/sshamble/releases/assets/714867844' -o "$work/sshamble.tar.gz"
+    'https://api.github.com/repos/runZeroInc/sshamble/releases/assets/714867844' -o "$work/sshamble.tar.gz"; then
+    curl --fail --silent --show-error --location --retry 3 \
+        'https://github.com/runZeroInc/sshamble/releases/download/v0.5.1/sshamble-v0.5.1-linux-amd64.tar.gz' \
+        -o "$work/sshamble.tar.gz"
+fi
 cd "$work"
 sha256sum --check <<'CHECKSUMS'
 1df0dec59cfbed59144e92f26c78febc9dc30884dfcd17f34026fd6cd759f7c1  nmap.tar.gz
