@@ -1,0 +1,118 @@
+name: Managed OpenSSH packages
+
+on:
+  schedule:
+    - cron: '43 4 * * *'
+  workflow_dispatch:
+  push:
+    branches: [master, feat/native-service-package]
+    paths:
+      - '.github/workflows/managed-openssh.yml'
+      - 'camouflage/native/managed-openssh/**'
+      - 'camouflage/native/ci/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: managed-openssh-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  packages:
+    runs-on: ubuntu-24.04
+    container: debian:trixie-slim
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      WORK: /var/tmp/managed-openssh
+      OUT: /var/tmp/managed-openssh-packages
+      LOGS: /var/tmp/managed-openssh-logs
+      OPENSSH_DETECTORS_DIR: /var/tmp/managed-openssh-observers
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_SYSTEM: /dev/null
+      GIT_CONFIG_GLOBAL: /dev/null
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.hooksPath
+      GIT_CONFIG_VALUE_0: /dev/null
+      GIT_CONFIG_KEY_1: core.fsmonitor
+      GIT_CONFIG_VALUE_1: 'false'
+      GIT_ALLOW_PROTOCOL: https
+      GIT_SSH_COMMAND: /bin/false
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - name: Prepare the Debian build container
+        run: |
+          mkdir "$LOGS"
+          exec > >(tee "$LOGS/bootstrap.log") 2>&1
+          printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d
+          chmod 755 /usr/sbin/policy-rc.d
+          sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.sources
+          apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=3 update
+          apt-get install -y --no-install-recommends ca-certificates git curl flex bison libxml2-utils libnss-wrapper zip unzip
+
+      - name: Check out the triggering commit over HTTPS
+        run: |
+          safe_git() { git -c safe.directory="$GITHUB_WORKSPACE" "$@"; }
+          safe_git init --quiet .
+          safe_git fetch --quiet --no-tags --depth=1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          safe_git checkout --quiet --detach FETCH_HEAD
+          test "$(safe_git rev-parse HEAD)" = "$GITHUB_SHA"
+
+      - name: Build the reviewed Debian source
+        run: |
+          rc=0
+          bash camouflage/native/managed-openssh/prepare-debian.sh "$WORK" 2>&1 | tee "$LOGS/debian-build.log" || rc=$?
+          if [[ -d $WORK/report ]]; then printf '%s\n' "$GITHUB_SHA" > "$WORK/report/revision.txt"; fi
+          exit "$rc"
+
+      - name: Build the managed SSH client and session worker
+        run: |
+          bash camouflage/native/managed-openssh/build.sh "$WORK/source" "$WORK/pair" 2>&1 | tee "$LOGS/pair-build.log"
+          (cd "$WORK/pair" && sha256sum --check SHA256SUMS)
+
+      - name: Prepare the fixed independent observers
+        run: |
+          bash camouflage/native/ci/prepare-openssh-detectors.sh "$OPENSSH_DETECTORS_DIR" 2>&1 | tee "$LOGS/observers.log"
+          cp "$OPENSSH_DETECTORS_DIR/SHA256SUMS" "$WORK/report/detectors.sha256"
+
+      - name: Verify managed SSH sessions, SFTP and classifications on loopback
+        run: |
+          bash camouflage/native/ci/test-openssh-candidate.sh "$WORK" --managed-pair 2>&1 | tee "$LOGS/sessions.log"
+          bash camouflage/native/managed-openssh/check.sh "$WORK" 2>&1 | tee "$LOGS/check.log"
+
+      - name: Package and verify the exact tested executables
+        run: |
+          bash camouflage/native/managed-openssh/package.sh "$WORK" "$OUT" 2>&1 | tee "$LOGS/packages.log"
+          bash camouflage/native/managed-openssh/release-evidence.sh "$WORK" "$OUT" "$OUT/managed-openssh-evidence-1.0.0.zip" \
+            2>&1 | tee "$LOGS/evidence.log"
+          cd "$OUT"
+          sha256sum service-camouflage-openssh-client_1.0.0-1_amd64.deb \
+            service-camouflage-openssh-server_1.0.0-1_amd64.deb managed-openssh-evidence-1.0.0.zip > SHA256SUMS
+          sha256sum --check SHA256SUMS
+
+      - name: Save qualified managed packages and evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: managed-openssh-packages-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            /var/tmp/managed-openssh-packages/service-camouflage-openssh-client_1.0.0-1_amd64.deb
+            /var/tmp/managed-openssh-packages/service-camouflage-openssh-server_1.0.0-1_amd64.deb
+            /var/tmp/managed-openssh-packages/managed-openssh-evidence-1.0.0.zip
+            /var/tmp/managed-openssh-packages/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Save incomplete measurements and build diagnostics on failure
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: managed-openssh-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            /var/tmp/managed-openssh/report/
+            /var/tmp/managed-openssh-logs/
+          if-no-files-found: warn
+          retention-days: 14

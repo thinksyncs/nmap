@@ -1,5 +1,7 @@
 # Honeypot camouflage for HTTP and SSH services
 
+> **Managed OpenSSH 1.0.0 for Debian 13 amd64.** The optional client and server packages give a dedicated OpenSSH listener the SSHTroll identity while it serves SSH and SFTP. Enroll the clients first so they request OpenSSH's additional-session restriction. [Install and roll back (English)](camouflage/native/managed-openssh/README.md) · [導入と復元（日本語）](camouflage/native/managed-openssh/README-ja.md) · [Debian packages, checksums and measurements](https://github.com/thinksyncs/nmap/releases/tag/managed-openssh-v1.0.0)
+
 The HTTP demo puts an adapter in front of a working HTTP application. Clients can
 still sign in, read and write data, and use ordinary HTTP OPTIONS. With the
 adapter active, an independent Nmap scan can identify the service as a honeypot.
@@ -9,7 +11,7 @@ The SSH demo runs a key-authenticated service. In active mode, Nmap identifies
 it as `SSHTroll ssh honeypot` while clients can still run `status` and transfer
 a file over SFTP. [Run the SSH demo and reproduce the four scans](camouflage/SSH.md).
 
-For the Debian OpenSSH session workers, both profiles keep the actual OpenSSH
+For endpoints serving stock OpenSSH clients, the two comment-only profiles keep the actual OpenSSH
 identification and append `SSHTroll` or `sshesame` when the comment fits
 within the 255-byte SSH identification line. This preserves
 the stock client's `no-more-sessions@openssh.com` protection, including for
@@ -18,8 +20,8 @@ OpenSSH with either profile enabled. This misses the project's SSH honeypot
 false-positive goal. CI records the compatibility results and withholds the
 camouflage candidate unless a working profile actually receives both the
 pre-login Nmap honeypot verdict and the post-login SSHamble verdict in the
-same active configuration. If you
-installed a worker that advertises just `SSH-2.0-SSHTroll` or
+same active configuration. If an endpoint serving stock clients
+uses a worker that advertises just `SSH-2.0-SSHTroll` or
 `SSH-2.0-sshesame`, replace it with the matching fixed build or select Debian's
 stock `sshd-session`. Reconnect to apply the protection to an existing client
 connection. [Debian compatibility CI and build artifacts](https://github.com/thinksyncs/nmap/actions/workflows/debian-openssh.yml)
