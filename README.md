@@ -13,8 +13,12 @@ For the Debian OpenSSH session workers, both profiles keep the actual OpenSSH
 identification and append `SSHTroll` or `sshesame` when the comment fits
 within the 255-byte SSH identification line. This preserves
 the stock client's `no-more-sessions@openssh.com` protection, including for
-nonmultiplexed `ssh -N` connections. Nmap reported OpenSSH in all five Debian
-CI configurations. If you
+nonmultiplexed `ssh -N` connections. In the Debian tests, stock Nmap reported
+OpenSSH with either profile enabled. This misses the project's SSH honeypot
+false-positive goal. CI records the compatibility results and withholds the
+camouflage candidate unless a working profile actually receives both the
+pre-login Nmap honeypot verdict and the post-login SSHamble verdict in the
+same active configuration. If you
 installed a worker that advertises just `SSH-2.0-SSHTroll` or
 `SSH-2.0-sshesame`, replace it with the matching fixed build or select Debian's
 stock `sshd-session`. Reconnect to apply the protection to an existing client

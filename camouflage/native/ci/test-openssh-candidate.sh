@@ -10,7 +10,7 @@ work=$(realpath -e -- "$1")
 ci=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 report=$work/report
 mkdir -p -- "$report"
-mkdir -- "$report/phases" "$report/sshesame-smoke"
+mkdir -- "$report/phases"
 
 scratch=$(mktemp -d /tmp/openssh-candidate.XXXXXXXX)
 listener_pid=
@@ -217,16 +217,17 @@ check_session_controls() {
     client_pid=
 }
 
-for phase in sshesame_smoke baseline name_only notice_only combined restored; do
+for phase in baseline name_only notice_only combined sshesame_name_only sshesame_combined restored; do
     session=$stock
+    suffix=
     motd=no
     dir=$report/phases/$phase
     case $phase in
-        sshesame_smoke) session=$scratch/sshd-session-sshesame; dir=$report/sshesame-smoke ;;
-        name_only|combined) session=$scratch/sshd-session-sshtroll ;;
+        name_only|combined) session=$scratch/sshd-session-sshtroll; suffix=' SSHTroll' ;;
+        sshesame_name_only|sshesame_combined) session=$scratch/sshd-session-sshesame; suffix=' sshesame' ;;
     esac
-    case $phase in notice_only|combined) motd=yes ;; esac
-    [[ $phase == sshesame_smoke ]] || mkdir "$dir"
+    case $phase in notice_only|combined|sshesame_combined) motd=yes ;; esac
+    mkdir "$dir"
     printf 'Checking %s on 127.0.0.1:%s\n' "$phase" "$port"
     activate
     perl -MIO::Socket::INET -e '
@@ -236,15 +237,12 @@ for phase in sshesame_smoke baseline name_only notice_only combined restored; do
         print $ident;
     ' "$port" > "$dir/ssh.ident"
     ident=$(tr -d '\r\n' < "$dir/ssh.ident")
-    case $phase in
-        sshesame_smoke) [[ $ident == SSH-2.0-OpenSSH_*' sshesame' ]] ;;
-        name_only|combined) [[ $ident == "$stock_ident SSHTroll" ]] ;;
-        baseline)
-            [[ $ident == SSH-2.0-OpenSSH_* ]]
-            stock_ident=$ident
-            cmp <(printf '%s sshesame\r\n' "$stock_ident") "$report/sshesame-smoke/ssh.ident" ;;
-        *) cmp "$report/phases/baseline/ssh.ident" "$dir/ssh.ident" ;;
-    esac
+    if [[ $phase == baseline ]]; then
+        [[ $ident == SSH-2.0-OpenSSH_* ]]
+        stock_ident=$ident
+    else
+        cmp <(printf '%s%s\r\n' "$stock_ident" "$suffix") "$dir/ssh.ident"
+    fi
     capture_login
     exec_start=$(( $(wc -l < server.log) + 1 ))
     "${guest[@]}" ssh -T -vv -E "$scratch/$phase.exec" "${single[@]}" "$target" \
@@ -260,7 +258,7 @@ for phase in sshesame_smoke baseline name_only notice_only combined restored; do
         }
         server && /^debug2: first_kex_follows/{exit}' "$phase.exec" > "$dir/server-kex.tsv"
     [[ $(wc -l < "$dir/server-kex.tsv") == 10 ]]
-    if [[ $phase != sshesame_smoke && $phase != baseline ]]; then
+    if [[ $phase != baseline ]]; then
         cmp "$report/phases/baseline/server-kex.tsv" "$dir/server-kex.tsv"
     fi
     bad_key=0
@@ -293,9 +291,7 @@ for phase in sshesame_smoke baseline name_only notice_only combined restored; do
         printf 'sftp_bytes\t65536\nsftp_previous_sha256\t%s\nsftp_sha256\t%s\n' "$last_hash" "$new_hash"
         printf 'common_config_sha256\t%s\n' "$(sha256sum policy | cut -d' ' -f1)"
     } > "$dir/application.tsv"
-    if [[ $phase != sshesame_smoke ]]; then
-        bash "$ci/classify-openssh-session.sh" "$dir" "$phase" "$port"
-    fi
+    bash "$ci/classify-openssh-session.sh" "$dir" "$phase" "$port"
 done
 cmp "$report/phases/baseline/pty-output.txt" "$report/phases/restored/pty-output.txt"
 printf '%s\n' 'Passed SSH candidate application checks and restored the stock presentation.'

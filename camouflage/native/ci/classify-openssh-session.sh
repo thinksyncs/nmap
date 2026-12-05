@@ -7,12 +7,8 @@ if [[ $# != 3 || ! $3 =~ ^[1-9][0-9]{0,4}$ ]] || (( $3 > 65535 )); then
 fi
 phase=$2
 port=$3
-# Preserving the real SSH software identity is required for native OpenSSH
-# client protections. Only the post-login observer varies with the MOTD.
-expected_product=OpenSSH
 case $phase in
-    baseline|name_only|restored) expected_session=session_unknown ;;
-    notice_only|combined) expected_session=session_known_honeypots ;;
+    baseline|name_only|notice_only|combined|sshesame_name_only|sshesame_combined|restored) ;;
     *) echo "Unknown SSH fixture phase: $phase" >&2; exit 2 ;;
 esac
 ci=$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")
@@ -45,8 +41,8 @@ if [[ $(xmllint --nonet --xpath "$complete" nmap.xml) != true ]]; then
 fi
 product=$(xmllint --nonet --xpath "string($service/@product)" nmap.xml)
 
-# A negative requires an explicit session_unknown record from SSHamble. Check
-# that the classified record also names this exact authenticated connection.
+# Verify that SSHamble classified the captured authenticated connection and that
+# its session category and authentication-method record both contain that input.
 shopt -s nullglob
 categories=(sshamble/session_*.jsonl)
 if (( ${#categories[@]} != 1 )); then
@@ -79,7 +75,3 @@ perl -MJSON::PP -e '
 ' sshamble-input.jsonl "${categories[0]}" sshamble/session-publickey.jsonl
 printf 'phase\tport\tnmap_product\tsshamble_session\n%s\t%s\t%s\t%s\n' \
     "$phase" "$port" "$product" "$session" | tee results.tsv
-if [[ $product != "$expected_product" || $session != "$expected_session" ]]; then
-    printf 'Expected Nmap "%s" and SSHamble "%s" in %s\n' "$expected_product" "$expected_session" "$phase" >&2
-    exit 1
-fi
