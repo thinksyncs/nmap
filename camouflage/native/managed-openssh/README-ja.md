@@ -10,10 +10,10 @@
 
 配布タグ `managed-openssh-v1.0.0` から次の 4 ファイルを同じディレクトリにダウンロードし、そこで `sha256sum -c SHA256SUMS` を実行してください。[リリースとダウンロード](https://github.com/thinksyncs/nmap/releases/tag/managed-openssh-v1.0.0)
 
-- `service-camouflage-openssh-client_1.0.0-1_amd64.deb`
-- `service-camouflage-openssh-server_1.0.0-1_amd64.deb`
-- `managed-openssh-evidence-1.0.0.zip`
-- `SHA256SUMS`
+- [service-camouflage-openssh-client_1.0.0-1_amd64.deb](https://raw.githubusercontent.com/thinksyncs/nmap/managed-openssh-v1.0.0/camouflage/downloads/managed-openssh-1.0.0/service-camouflage-openssh-client_1.0.0-1_amd64.deb)
+- [service-camouflage-openssh-server_1.0.0-1_amd64.deb](https://raw.githubusercontent.com/thinksyncs/nmap/managed-openssh-v1.0.0/camouflage/downloads/managed-openssh-1.0.0/service-camouflage-openssh-server_1.0.0-1_amd64.deb)
+- [managed-openssh-evidence-1.0.0.zip](https://raw.githubusercontent.com/thinksyncs/nmap/managed-openssh-v1.0.0/camouflage/downloads/managed-openssh-1.0.0/managed-openssh-evidence-1.0.0.zip)
+- [SHA256SUMS](https://raw.githubusercontent.com/thinksyncs/nmap/managed-openssh-v1.0.0/camouflage/downloads/managed-openssh-1.0.0/SHA256SUMS)
 
 ## 1. クライアントを登録する
 
@@ -81,7 +81,7 @@ sudo /usr/sbin/sshd -t -f "$config" &&
 
 ## 検証結果と復元
 
-同じループバック接続先で、Nmap は専用セッションプログラムが有効なときに `SSHTroll ssh honeypot` と判定しました。SSHamble 0.5.1 の `analyze` には、ホスト鍵を照合してログインした実際の対話端末の出力を渡し、オフラインで分類しました。Debian 標準の MOTD を表示すると `session_known_honeypots` になり、両方を有効にした条件では二つの判定が同時に得られました。MOTD だけを表示した標準の OpenSSH でも SSHamble の判定は同じでした。対照・復元を含む 5 条件、異なる鍵の拒否、コマンド実行、SFTP 転送の記録を確認できます。[検証結果 ZIP](https://github.com/thinksyncs/nmap/releases/download/managed-openssh-v1.0.0/managed-openssh-evidence-1.0.0.zip)
+同じループバック接続先で、Nmap は専用セッションプログラムが有効なときに `SSHTroll ssh honeypot` と判定しました。SSHamble 0.5.1 の `analyze` には、ホスト鍵を照合してログインした実際の対話端末の出力を渡し、オフラインで分類しました。Debian 標準の MOTD を表示すると `session_known_honeypots` になり、両方を有効にした条件では二つの判定が同時に得られました。MOTD だけを表示した標準の OpenSSH でも SSHamble の判定は同じでした。対照・復元を含む 5 条件、異なる鍵の拒否、コマンド実行、SFTP 転送の記録を確認できます。[検証結果 ZIP](https://raw.githubusercontent.com/thinksyncs/nmap/managed-openssh-v1.0.0/camouflage/downloads/managed-openssh-1.0.0/managed-openssh-evidence-1.0.0.zip)
 
 **復元はサーバー側が先です。** 専用リスナーに保存しておいた設定を戻すか、`SshdSessionPath /usr/lib/openssh/sshd-session` と従来の MOTD 設定に戻します。設定を検証して専用リスナーを再読み込みし、新しい接続で標準の識別名、ホスト鍵、コマンド実行、SFTP を確認します。既存のセッションを終了または再接続し、標準への復元を確認してから、専用クライアントの指定とパッケージを外してください。
 
