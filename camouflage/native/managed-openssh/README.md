@@ -8,12 +8,12 @@ This optional client and server pair lets a dedicated Debian OpenSSH listener id
 
 Version 1.0.0 targets Debian 13 amd64 with Debian OpenSSH `1:10.0p1-7+deb13u4` (the executable reports `OpenSSH_10.0p2`). Check `dpkg --print-architecture` and `dpkg-query -W openssh-client` on clients, and `dpkg-query -W openssh-server` on the server. If the Debian build differs, use a release tested for that build. OpenSSH's internal interface between the listener, session and authentication programs is version-specific.
 
-Download these four assets from tag `managed-openssh-v1.0.0` into one directory. Run `sha256sum -c SHA256SUMS` in that directory before installation. [Release assets](https://github.com/thinksyncs/nmap/releases/tag/managed-openssh-v1.0.0)
+Download these four files from tag `managed-openssh-v1.0.0` into one directory. Run `sha256sum -c SHA256SUMS` in that directory before installation. [Release page](https://github.com/thinksyncs/nmap/releases/tag/managed-openssh-v1.0.0)
 
-- `service-camouflage-openssh-client_1.0.0-1_amd64.deb`
-- `service-camouflage-openssh-server_1.0.0-1_amd64.deb`
-- `managed-openssh-evidence-1.0.0.zip`
-- `SHA256SUMS`
+- [service-camouflage-openssh-client_1.0.0-1_amd64.deb](https://raw.githubusercontent.com/thinksyncs/nmap/managed-openssh-v1.0.0/camouflage/downloads/managed-openssh-1.0.0/service-camouflage-openssh-client_1.0.0-1_amd64.deb)
+- [service-camouflage-openssh-server_1.0.0-1_amd64.deb](https://raw.githubusercontent.com/thinksyncs/nmap/managed-openssh-v1.0.0/camouflage/downloads/managed-openssh-1.0.0/service-camouflage-openssh-server_1.0.0-1_amd64.deb)
+- [managed-openssh-evidence-1.0.0.zip](https://raw.githubusercontent.com/thinksyncs/nmap/managed-openssh-v1.0.0/camouflage/downloads/managed-openssh-1.0.0/managed-openssh-evidence-1.0.0.zip)
+- [SHA256SUMS](https://raw.githubusercontent.com/thinksyncs/nmap/managed-openssh-v1.0.0/camouflage/downloads/managed-openssh-1.0.0/SHA256SUMS)
 
 ## 1. Enroll and check each client
 
@@ -81,7 +81,7 @@ Start or reload **that listener** using its own service management procedure. Op
 
 ## Observations and rollback
 
-On one loopback endpoint, stock Nmap reported `SSHTroll ssh honeypot` when the worker was enabled. SSHamble 0.5.1 `analyze` put a captured **authenticated PTY shell** in `session_known_honeypots` when Debian's ordinary MOTD was displayed. Both outcomes occurred in the same combined condition. The notice by itself produced the same SSHamble category on ordinary Debian OpenSSH. The evidence records the five conditions, wrong-key and wrong-pin rejection, SSH commands, SFTP transfers, and session requests with connection sharing on and off. [Versioned evidence ZIP](https://github.com/thinksyncs/nmap/releases/download/managed-openssh-v1.0.0/managed-openssh-evidence-1.0.0.zip)
+On one loopback endpoint, stock Nmap reported `SSHTroll ssh honeypot` when the worker was enabled. SSHamble 0.5.1 `analyze` put a captured **authenticated PTY shell** in `session_known_honeypots` when Debian's ordinary MOTD was displayed. Both outcomes occurred in the same combined condition. The notice by itself produced the same SSHamble category on ordinary Debian OpenSSH. The evidence records the five conditions, wrong-key and wrong-pin rejection, SSH commands, SFTP transfers, and session requests with connection sharing on and off. [Versioned evidence ZIP](https://raw.githubusercontent.com/thinksyncs/nmap/managed-openssh-v1.0.0/camouflage/downloads/managed-openssh-1.0.0/managed-openssh-evidence-1.0.0.zip)
 
 To roll back, **restore the server first**. Restore the saved settings or select Debian's `/usr/lib/openssh/sshd-session` and restore the site's previous MOTD policy. Validate and reload the dedicated listener. Verify the stock OpenSSH identification, pin, commands and SFTP on a fresh connection. Drain or reconnect existing sessions before retiring the custom worker. Once all affected endpoints use stock OpenSSH, revert the client commands/configuration and remove the optional packages according to site policy.
 
