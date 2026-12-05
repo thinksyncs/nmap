@@ -161,18 +161,27 @@ show the OpenSSH software name. Existing connections keep the identification
 and behavior negotiated at their start. Reconnect them to use the correction.
 [Build and migration guide (日本語)](camouflage/native/openssh-session-profiles.md).
 
-CI expects Nmap to report `OpenSSH` across the corrected configurations.
-SSHamble analyzes a separate input, an authenticated interactive shell's
-output. Its expected result is `session_known_honeypots` when the standard
-Debian login notice is present and `session_unknown` when absent in this
-fixture, including when the SSHTroll comment is enabled.
+**The current secure profiles fall short of the SSH honeypot detection goal.**
+Release requires a working OpenSSH session and two positive results for the
+same worker in the same active configuration. Stock Nmap must report an SSH
+honeypot product before login, and SSHamble must classify the authenticated
+shell as `session_known_honeypots`. An Nmap product of `OpenSSH` fails that
+criterion even if host-key verification, SSH, SFTP and session controls
+all pass. The Debian login notice can trigger SSHamble on its own.
+
+The pinned Nmap database has no applicable SSH honeypot match for the
+uniform, standards-compliant OpenSSH identification. Its ordinary OpenSSH
+rule on line 3609 precedes the overlapping Kojoney rule on line 3669. The
+other two rules require a Twisted or SSHTroll software name. [OpenSSH rule](https://github.com/nmap/nmap/blob/e8f62f2d0d392eec60c107dd46a5a37691560512/nmap-service-probes#L3609) · [Kojoney rules](https://github.com/nmap/nmap/blob/e8f62f2d0d392eec60c107dd46a5a37691560512/nmap-service-probes#L3668-L3669) · [SSHTroll rule](https://github.com/nmap/nmap/blob/e8f62f2d0d392eec60c107dd46a5a37691560512/nmap-service-probes#L3731).
 
 The Debian 13 security-update workflow is scheduled for 04:23 UTC daily
 when present on the default branch. It builds the session programs from
 Debian's signed amd64 package candidate and checks host-key verification,
-SSH, SFTP, Nmap and offline SSHamble results on loopback. A change to
-`kex.c` requires source review. Passing runs publish the test binaries as
-Actions artifacts. [Workflow](.github/workflows/debian-openssh.yml) · [Run the check and find artifacts (日本語)](camouflage/native/openssh-session-profiles.md#openssh-upgrade-ci).
+SSH and SFTP on loopback. Its seven detector conditions cover stock
+baseline, stock with the login notice, stock after restoration, and each
+worker with the notice off and on. A change to `kex.c` requires source
+review. A run that misses the detection criterion retains its evidence
+and produces no candidate artifact. [Workflow](.github/workflows/debian-openssh.yml) · [Run the check and find artifacts (日本語)](camouflage/native/openssh-session-profiles.md#openssh-upgrade-ci).
 
 <a id="changing-the-software-name-in-openssh"></a>
 <a id="when-two-observers-classify-the-same-openssh-service-as-a-honeypot"></a>

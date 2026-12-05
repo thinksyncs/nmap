@@ -111,6 +111,10 @@ GitHub Actions の **Debian OpenSSH compatibility** は、Debian 13 amd64 の AP
 
 CI は Debian の署名済み APT 索引から `openssh-server` の候補版と対応するソースを取得します。パッケージ版が上がっても、Debian の変更を適用した `kex.c` の SHA-256 がレビュー済みの値と一致すれば、候補版の設定でビルドを続けます。値が変わった場合は `source-review-required` で停止します。`source.tsv` の版とハッシュを手がかりにソースの差分とパッチの適用箇所を調べてからレビュー済みの値を更新してください。[ビルド時の照合処理](ci/build-openssh-candidate.sh)
 
-ビルド後は隔離したループバック上で、候補版の親デーモン・認証プログラムと2本のセッションプログラムを検証します。ホスト鍵の照合、公開鍵ログイン、誤ったホスト鍵・クライアント鍵の拒否、SFTP の読み書きを確認します。現行の識別では Nmap の期待値は5条件とも `OpenSSH` です。認証後の端末出力を使う SSHamble の期待値は、試験環境の Debian ログインメッセージを表示した場合が `session_known_honeypots`、表示しない場合が `session_unknown` です。
+隔離したループバック上で、ホスト鍵の照合、公開鍵ログイン、誤った鍵の拒否、SFTP、セッション追加の制御を確認します。判定試験は7条件です。標準 OpenSSH で通常・ログインメッセージだけを表示・復元後の3条件、2本のセッションプログラムでメッセージの有無を各2条件ずつ測ります。
 
-実行ページの **Artifacts** で `openssh-evidence-<run>-<attempt>`（30日間）を取得できます。途中で失敗しても、作成済みの検証記録があれば保存されます。全検査を通過した場合に限り、`openssh-candidate-<run>-<attempt>`（14日間）に2本のバイナリ、Debian の版、照合用ハッシュがまとまります。本番ホストへの配備は運用者が別途管理します。
+**配布候補の合格には、同じプログラム・同じ有効条件で2つの陽性が必要です。** OpenSSH の互換性とセッション制御を保ち、認証前に Nmap が SSH の honeypot 製品名を返し、認証後に SSHamble が対話シェルを `session_known_honeypots` と分類することが条件です。現行のコメント付き識別を Nmap が `OpenSSH` と判定する限り、ホスト鍵やセッション制御の検査に通っても偽装の目的は未達です。SSHamble は標準の Debian ログインメッセージだけでも陽性になり得ます。
+
+固定した Nmap 辞書では、OpenSSH として正しく名乗るこのサーバーに適用できる SSH honeypot の製品判定がありません。3609行目の OpenSSH 規則が、条件の重なる3669行目の Kojoney 規則より先に一致します。他の2規則は先頭のソフトウェア名に Twisted または SSHTroll を必要とします。旧版の製品名置換で得た陽性は現在の合格条件に使えません。[OpenSSH 規則](https://github.com/nmap/nmap/blob/e8f62f2d0d392eec60c107dd46a5a37691560512/nmap-service-probes#L3609) · [Kojoney 規則](https://github.com/nmap/nmap/blob/e8f62f2d0d392eec60c107dd46a5a37691560512/nmap-service-probes#L3668-L3669) · [SSHTroll 規則](https://github.com/nmap/nmap/blob/e8f62f2d0d392eec60c107dd46a5a37691560512/nmap-service-probes#L3731)
+
+実行ページの **Artifacts** で `openssh-evidence-<run>-<attempt>`（30日間）を取得できます。Nmap の製品判定が条件を満たさない場合も検証記録は残り、配布候補は生成されません。`openssh-candidate-<run>-<attempt>`（14日間）は全検査を通過した場合だけ取得できます。本番ホストへの配備は運用者が別途管理します。
