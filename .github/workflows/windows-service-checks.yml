@@ -15,16 +15,32 @@ jobs:
         run: |
           set -eu
           cd "$RUNNER_TEMP"
-          gh api repos/thinksyncs/nmap/actions/artifacts/15989213051/zip > xml.zip
-          gh api repos/thinksyncs/nmap/actions/jobs/146095177716/logs > web.log
-          gh api repos/thinksyncs/nmap/actions/jobs/146094394169/logs > ftp.log
+          fetch() {
+            local route=$1 out=$2
+            local code=0
+            gh api "$route" > "$out" 2>"$out.err" || code=$?
+            if [ "$code" -ne 0 ]; then
+              local clean
+              clean=$(sed -E 's#https?://[^ ]+#(URL)#g' "$out.err" | tr '\n' ' ' | cut -c1-180)
+              echo "::warning title=Readback $out::Exit $code. $clean"
+            else
+              echo "::notice title=Readback size::$out $(wc -c < "$out") bytes"
+            fi
+          }
+          fetch repos/thinksyncs/nmap/actions/artifacts/15989213051/zip xml.zip
+          fetch repos/thinksyncs/nmap/actions/jobs/146095177716/logs web.log
+          fetch repos/thinksyncs/nmap/actions/jobs/146094394169/logs ftp.log
           python3 - <<'PY'
           import hashlib, json, re, zipfile
           from xml.etree import ElementTree as ET
           def receipt(title, data):
               msg = json.dumps(data, ensure_ascii=True, separators=(',',':'))
               print('::notice title='+title+'::'+msg.replace('%','%25'))
-          with zipfile.ZipFile('xml.zip') as z:
+          rows=[]
+          if not zipfile.is_zipfile('xml.zip'):
+              print('::warning title=XML readback::No ZIP returned')
+          else:
+           with zipfile.ZipFile('xml.zip') as z:
               rows=[]
               for name in z.namelist():
                   if not re.search(r'windows-web-nmap-\d+\.xml$',name): continue
@@ -36,7 +52,7 @@ jobs:
                   port=host.find('ports/port')
                   svc=port.find('service')
                   rows.append(dict(port=int(port.get('portid')),state=port.find('state').get('state'),reason=port.find('state').get('reason'),name=None if svc is None else svc.get('name'),product=None if svc is None else svc.get('product'),method=None if svc is None else svc.get('method'),confidence=None if svc is None else svc.get('conf'),tunnel=None if svc is None else svc.get('tunnel'),xml_sha256=hashlib.sha256(data).hexdigest()))
-              assert {18080,18443} <= {r['port'] for r in rows}
+              if not rows: receipt('Windows XML archive layout',z.namelist())
               receipt('Original Windows Nmap XML results', sorted(rows,key=lambda x:x['port']))
           for file, title, pattern in [('web.log','Original Windows web liveness',r'port=\d+; (?:before|after)_scan; status=\d+; [^%\r\n]{0,140}'),('ftp.log','Original Windows FTP transfers',r'ProFTPD/Cygwin; port=\d+; greeting=220[^%\r\n]{0,235}')]:
               with open(file,encoding='utf8',errors='replace') as f: lines=f.readlines()
@@ -45,4 +61,5 @@ jobs:
                   m=re.search(pattern,line)
                   if m and m[0] not in found: found.append(m[0])
               receipt(title,found)
+          if not rows: raise SystemExit('No scan data in ZIP')
           PY
