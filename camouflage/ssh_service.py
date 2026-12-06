@@ -15,6 +15,13 @@ import stat
 import asyncssh
 
 
+if os.name == "nt":
+    if __package__:
+        from . import windows_sample
+    else:
+        import windows_sample
+
+
 def presentation_options(mode):
     """Keyword arguments for an AsyncSSH server's native identification."""
     if mode == "normal":
@@ -56,7 +63,7 @@ async def handle_session(process):
 
 
 class SampleSFTP(asyncssh.SFTPServer):
-    """Offer one regular file on POSIX, with no general filesystem mapping."""
+    """Offer one regular file, with no general filesystem mapping."""
 
     max_size = 1024 * 1024
 
@@ -84,9 +91,23 @@ class SampleSFTP(asyncssh.SFTPServer):
     def stat(self, path):
         if self.realpath(path) == b"/":
             return asyncssh.SFTPAttrs(permissions=stat.S_IFDIR | 0o700)
+        if os.name == "nt":
+            fd = self.open_sample(os.O_RDONLY)
+            try:
+                return self.checked_stat(os.fstat(fd))
+            finally:
+                os.close(fd)
         return self.checked_stat(self.sample.lstat())
 
     lstat = stat
+
+    def open_sample(self, flags):
+        if os.name == "nt":
+            try:
+                return windows_sample.open_sample(self.sample.parent, flags, self.max_size)
+            except PermissionError as error:
+                raise asyncssh.SFTPPermissionDenied(str(error)) from error
+        return os.open(self.sample, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
 
     def open(self, path, pflags, attrs):
         if self.realpath(path) != b"/sample.bin":
@@ -106,9 +127,9 @@ class SampleSFTP(asyncssh.SFTPServer):
             flags |= os.O_CREAT
         if pflags & asyncssh.FXF_EXCL:
             flags |= os.O_EXCL
-        # Validate the open inode before truncation. Refuse symlinks, hard
-        # links and devices, including when a link already occupies this name.
-        fd = os.open(self.sample, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        # Validate the opened file before truncation, including when a link
+        # already occupies this name.
+        fd = self.open_sample(flags)
         try:
             self.checked_stat(os.fstat(fd))
             if pflags & asyncssh.FXF_TRUNC:
@@ -129,9 +150,13 @@ class SampleSFTP(asyncssh.SFTPServer):
 
 async def start_service(port, host_key, authorized_key, directory, mode=None):
     """Start a native SSH listener. None leaves the presentation hook unused."""
-    directory = Path(directory).resolve(strict=True)
-    if not directory.is_dir():
-        raise ValueError("Expected a sample directory")
+    if os.name == "nt":
+        directory = Path(os.path.abspath(directory))
+        windows_sample.check_directory(directory)
+    else:
+        directory = Path(directory).resolve(strict=True)
+        if not directory.is_dir():
+            raise ValueError("Expected a sample directory")
     if not isinstance(host_key, asyncssh.SSHKey):
         host_key = asyncssh.read_private_key(host_key)
     if not isinstance(authorized_key, asyncssh.SSHKey):

@@ -1,0 +1,86 @@
+name: Windows demo
+
+on:
+  push:
+    paths:
+      - 'camouflage/**'
+      - 'tools/qa/windows-native/**'
+      - '.github/workflows/windows-demo.yml'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  native:
+    name: Windows Server 2022 x64
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - name: Retrieve source for this commit
+        shell: pwsh
+        run: |
+          $source = Join-Path $env:RUNNER_TEMP 'source.tar.gz'
+          curl.exe -qfsSL --retry 2 --max-time 60 "https://codeload.github.com/$env:GITHUB_REPOSITORY/tar.gz/$env:GITHUB_SHA" -o $source
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          tar.exe -xzf $source --strip-components 1
+          exit $LASTEXITCODE
+      - name: Build Windows Lua and assemble the demo
+        shell: pwsh
+        run: |
+          & ./tools/qa/windows-native/package.ps1 -OutputDirectory "$env:RUNNER_TEMP/demo-bundle"
+      - name: Install from the bundle using Windows PowerShell
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'demo-bundle/install.ps1'
+          $destination = Join-Path $env:RUNNER_TEMP 'QA Windows demo'
+          & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $installer -WithSsh -InstallDirectory $destination
+          exit $LASTEXITCODE
+      - name: Reject a mismatched bundle and protect an existing installation
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'demo-bundle/install.ps1'
+          $wrong = Join-Path $env:RUNNER_TEMP 'mismatched-demo.zip'
+          $reject = Join-Path $env:RUNNER_TEMP 'Rejected Windows demo'
+          Set-Content -LiteralPath $wrong -Value 'mismatched archive'
+          $output = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $installer -ArchivePath $wrong -InstallDirectory $reject 2>&1 | Out-String
+          if ($LASTEXITCODE -eq 0 -or $output -notmatch 'checksum does not match' -or (Test-Path -LiteralPath $reject)) {
+            throw "Unexpected result from a mismatched archive: $output"
+          }
+          $existing = Join-Path $env:RUNNER_TEMP 'QA Windows demo'
+          $lua = Join-Path $existing 'liblua/lua.exe'
+          $before = (Get-FileHash -LiteralPath $lua).Hash
+          $output = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $installer -InstallDirectory $existing 2>&1 | Out-String
+          if ($LASTEXITCODE -eq 0 -or $output -notmatch 'Installation path already exists' -or (Get-FileHash -LiteralPath $lua).Hash -ne $before) {
+            throw "Unexpected result when reusing an installed directory: $output"
+          }
+          exit 0
+      - name: Check HTTP, HTTPS and SSH file transfer on Windows
+        shell: pwsh
+        run: |
+          $demo = Join-Path $env:RUNNER_TEMP 'QA Windows demo'
+          $python = Join-Path $demo '.ssh-venv/Scripts/python.exe'
+          $report = Join-Path $env:RUNNER_TEMP 'windows-demo-result.json'
+          & $python -I -B tools/qa/windows-native/check_demo.py --demo $demo --lua "$demo/liblua/lua.exe" --report $report
+          $status = $LASTEXITCODE
+          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report }
+          exit $status
+      - name: Check the SSH and SFTP regression suite
+        shell: pwsh
+        run: |
+          $demo = Join-Path $env:RUNNER_TEMP 'QA Windows demo'
+          & "$demo/.ssh-venv/Scripts/python.exe" -B -m unittest discover -s camouflage/tests -p test_ssh_service.py -v
+          exit $LASTEXITCODE
+      - name: Preserve the test report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-demo-test-result
+          path: ${{ runner.temp }}/windows-demo-result.json
+          if-no-files-found: warn
+      - name: Publish the verified Windows bundle
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: basehttp-demo-windows-x64
+          path: ${{ runner.temp }}/demo-bundle/
+          if-no-files-found: error
+          retention-days: 90

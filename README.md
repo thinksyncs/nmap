@@ -7,6 +7,7 @@ These packages let a working service look like a honeypot to a network scanner. 
 | Use a real OpenSSH server with clients you manage on Debian 13 amd64 | [Managed OpenSSH 1.0.0 downloads](https://github.com/thinksyncs/nmap/releases/tag/managed-openssh-v1.0.0) · [Setup](camouflage/native/managed-openssh/README.md) · [日本語の導入・復元手順](camouflage/native/managed-openssh/README-ja.md) |
 | Configure an HTTP proxy, an SSH profile or an FTP service on Debian 13 amd64 | [Native package 1.6.0](https://raw.githubusercontent.com/thinksyncs/nmap/ec950189098c1d0a80d59f267a31c94169a9edf9/camouflage/downloads/service-camouflage_1.6.0_amd64.deb) · [English overview](https://github.com/thinksyncs/nmap/blob/feat/native-service-package/README.md) · [日本語の設定手順](https://github.com/thinksyncs/nmap/blob/feat/native-service-package/camouflage/native/README.md) |
 | Try camouflage locally on Linux or macOS | [HTTP and SSH demo](#try-the-local-demo) · [日本語のデモ手順](camouflage/downloads/README-ja.md) |
+| Run the HTTP and SSH demo directly on Windows x64 | [Windows setup](camouflage/downloads/README-windows.md) · [日本語のデモ手順](camouflage/downloads/README-windows-ja.md) |
 
 ## Managed OpenSSH
 

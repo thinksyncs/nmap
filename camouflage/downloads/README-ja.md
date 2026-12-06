@@ -1,5 +1,7 @@
 # Linux・macOS 用の HTTP / SSH デモ
 
+Windows x64 では PowerShell 版を使えます。[Windows での手順](README-windows-ja.md)
+
 自分の PC の `127.0.0.1` で、ハニーポットの特徴を再現しながら、HTTP アプリや SSH のログインが動く様子を試せます。すでに運用している Debian の OpenSSH に導入する場合は、対応バージョンとクライアントの登録手順を確認してください。[既存の OpenSSH 向けガイド](../native/managed-openssh/README-ja.md)
 
 ## インストール
