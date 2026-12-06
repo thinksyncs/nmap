@@ -1,94 +1,76 @@
-name: Published service checks on Windows
+name: Read back Windows test results
 on:
   push:
     branches: [verify/windows-protocols-20261206]
-permissions: {}
+permissions:
+  actions: read
 jobs:
-  measure:
-    name: Windows Server 2022 / ${{ matrix.target }}
-    runs-on: windows-2022
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [wsl]
-    env:
-      GIT_CONFIG_NOSYSTEM: '1'
-      GIT_CONFIG_SYSTEM: NUL
-      GIT_CONFIG_GLOBAL: NUL
-      GIT_CONFIG_COUNT: '3'
-      GIT_CONFIG_KEY_0: core.hooksPath
-      GIT_CONFIG_VALUE_0: NUL
-      GIT_CONFIG_KEY_1: core.fsmonitor
-      GIT_CONFIG_VALUE_1: 'false'
-      GIT_CONFIG_KEY_2: protocol.ssh.allow
-      GIT_CONFIG_VALUE_2: never
-      GIT_SSH_COMMAND: 'false'
-      GIT_ALLOW_PROTOCOL: https
-      GIT_TERMINAL_PROMPT: '0'
-      FTP_CYGWIN_ROOT: 'D:\cygwin-ftp'
-      QA_TARGET: ${{ matrix.target }}
+  summarize:
+    runs-on: ubuntu-latest
     steps:
-      - name: Select Windows CPython
-        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
-        with:
-          python-version: '3.12.10'
-      - name: Provide Cygwin for the separate ProFTPD compatibility test
-        if: matrix.target == 'ftp'
-        continue-on-error: true
-        uses: cygwin/cygwin-install-action@cbd7f4df4203f563b16dee7511c809e08742504a
-        with:
-          install-dir: 'D:\cygwin-ftp'
-          add-to-path: 'false'
-          packages: gcc-core make libcrypt-devel openssl
-      - name: Exercise the published software on local loopback
-        shell: pwsh
+      - name: Read completed Windows observations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $false
-          $suite = Join-Path $env:RUNNER_TEMP 'windows-qa'
-          New-Item -ItemType Directory -Force $suite | Out-Null
-          Set-Location $suite
-          $base = "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:GITHUB_SHA/tools/qa/windows"
-          $inventory = Invoke-RestMethod "$base/files.json" -MaximumRetryCount 3
-          $target = $env:QA_TARGET
-          foreach ($name in $inventory.$target) {
-              if ($name -notmatch '^[a-z0-9_.-]+$') { throw 'Unexpected QA file name' }
-              Invoke-WebRequest "$base/$name" -OutFile $name -MaximumRetryCount 3
+          set -eu
+          cd "$RUNNER_TEMP"
+          fetch() {
+            local route=$1 out=$2
+            local code=0
+            gh api --allow-escape-sequences "$route" > "$out" 2>"$out.err" || code=$?
+            if [ "$code" -ne 0 ]; then
+              local clean
+              clean=$(sed -E 's#https?://[^ ]+#(URL)#g' "$out.err" | tr '\n' ' ' | cut -c1-180)
+              echo "::warning title=Readback $out::Exit $code. $clean"
+            else
+              echo "::notice title=Readback size::$out $(wc -c < "$out") bytes"
+            fi
           }
-          try {
-              . .\bootstrap.ps1
-              if (Test-Path .\observer.ps1) { . .\observer.ps1 }
-              & ".\$target.ps1" *>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/guest-status.log" | ForEach-Object { Write-Host $_ }
-              exit $LASTEXITCODE
-          } catch {
-              $location = "$($_.InvocationInfo.ScriptName):$($_.InvocationInfo.ScriptLineNumber)"
-              $message = "$location $($_.Exception.Message)" -replace '%','%25' -replace '\r','%0D' -replace '\n','%0A'
-              Write-Host "::error title=Windows measurement::$message"
-              throw
-          }
-      - name: Summarize the guest checkpoints
-        if: always()
-        shell: pwsh
-        run: |
-          $file = Join-Path $env:RUNNER_TEMP 'guest-status.log'
-          if (Test-Path $file) {
-              $lines = @(Get-Content -LiteralPath $file | Where-Object { $_.StartsWith('::notice title=') })
-              $result = @($lines | ForEach-Object { $_ -replace '^::notice title=','' })
-              $text = ConvertTo-Json -Compress -InputObject $result
-              Write-Host "::notice title=Recorded WSL checkpoints::$text"
-          }
-      - name: Save test observations
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: windows-${{ matrix.target }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/windows-ssh/*.xml
-            ${{ runner.temp }}/windows-ssh/summary.json
-            ${{ runner.temp }}/windows-web-nmap.xml
-            ${{ runner.temp }}/windows-web-nmap-*.xml
-            ${{ runner.temp }}/ftp-windows-*/*.xml
-            ${{ runner.temp }}/ftp-windows-*/application.tsv
-          if-no-files-found: ignore
-          retention-days: 30
+          fetch repos/thinksyncs/nmap/actions/artifacts/15989213051/zip xml.zip
+          fetch repos/thinksyncs/nmap/actions/jobs/146095177716/logs web.log
+          fetch repos/thinksyncs/nmap/actions/jobs/146094394169/logs ftp.log
+          fetch repos/thinksyncs/nmap/actions/jobs/146094949764/logs guest1.log
+          fetch repos/thinksyncs/nmap/actions/jobs/146099513948/logs guest2.log
+          python3 - <<'PY'
+          import hashlib, json, re, zipfile
+          from xml.etree import ElementTree as ET
+          def receipt(title, data):
+              msg = json.dumps(data, ensure_ascii=True, separators=(',',':'))
+              print('::notice title='+title+'::'+msg.replace('%','%25'))
+          rows=[]
+          if not zipfile.is_zipfile('xml.zip'):
+              print('::warning title=XML readback::No ZIP returned')
+          else:
+           with zipfile.ZipFile('xml.zip') as z:
+              rows=[]
+              for name in z.namelist():
+                  if not re.search(r'windows-web-nmap-\d+\.xml$',name): continue
+                  data=z.read(name)
+                  root=ET.fromstring(data)
+                  assert root.find('runstats/finished').get('exit')=='success'
+                  host=root.find('host')
+                  assert host.find('address').get('addr')=='127.0.0.1'
+                  port=host.find('ports/port')
+                  svc=port.find('service')
+                  rows.append(dict(port=int(port.get('portid')),state=port.find('state').get('state'),reason=port.find('state').get('reason'),name=None if svc is None else svc.get('name'),product=None if svc is None else svc.get('product'),method=None if svc is None else svc.get('method'),confidence=None if svc is None else svc.get('conf'),tunnel=None if svc is None else svc.get('tunnel'),xml_sha256=hashlib.sha256(data).hexdigest()))
+              if not rows: receipt('Windows XML archive layout',z.namelist())
+              receipt('Original Windows Nmap XML results', sorted(rows,key=lambda x:x['port']))
+          for file, title, pattern in [('web.log','Original Windows web liveness',r'port=\d+; (?:before|after)_scan; status=\d+; [^%\r\n]{0,140}'),('ftp.log','Original Windows FTP transfers',r'ProFTPD/Cygwin; port=\d+; greeting=220[^%\r\n]{0,235}')]:
+              with open(file,encoding='utf8',errors='replace') as f: lines=f.readlines()
+              found=[]
+              for line in lines:
+                  m=re.search(pattern,line)
+                  if m and m[0] not in found: found.append(m[0])
+              receipt(title,found)
+          for file in ['guest1.log','guest2.log']:
+              guest=[]
+              for raw in open(file,encoding='utf8',errors='replace'):
+                  match=re.search(r'##\[(?:notice|warning|error)\](.*)',raw)
+                  if not match: continue
+                  s=re.sub(r'\x1b\[[0-9;]*m','',match[1]).strip()
+                  if ('https://' in s and '?' in s) or any(word in s.lower() for word in ['password=','token=','authorization:']): continue
+                  guest.append(s[:1500])
+              receipt('Windows guest '+file,guest[-20:])
+          if not rows: raise SystemExit('No scan data in ZIP')
+          PY
