@@ -245,9 +245,12 @@ def exercise(cygwin, assets, *, destination=None, self_test=False, source_tarbal
             if (manifest.get("proftpd_version") != PROFTPD_VERSION or
                     manifest.get("executable") != {"file": EXECUTABLE.as_posix(), "sha256": digest}):
                 raise ValueError("Installed ProFTPD does not match its archived build record")
-            helper("use", binary)
+            # Keep the Cygwin program image in its private work directory.
+            # Windows Python reads the installed path with native Unicode APIs.
+            copy_verified(binary, assets / "proftpd.exe", digest)
+            helper("use", digest)
             print(f"::notice title=Installed Windows FTP::ProFTPD {PROFTPD_VERSION}; binary sha256={digest}; "
-                  "using the installed Cygwin-linked executable", flush=True)
+                  "verified staging copy of the installed Cygwin-linked executable", flush=True)
         else:
             helper("build", SOURCE_COMMIT, timeout=480)
             version = (assets / "version").read_text().strip()

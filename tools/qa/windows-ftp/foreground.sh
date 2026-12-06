@@ -18,8 +18,18 @@ export HOME="$work/home"
 
 set_server() {
     local version
-    version=$("$1" -v)
-    [[ $version == 'ProFTPD Version 1.3.9f' ]]
+    if [[ ! -f $1 || -L $1 ]]; then
+        printf 'ProFTPD executable is missing or is a link: %s\n' "$1" >&2
+        return 1
+    fi
+    if ! version=$("$1" -v); then
+        printf 'Could not execute ProFTPD version check from %s\n' "$1" >&2
+        return 1
+    fi
+    if [[ $version != 'ProFTPD Version 1.3.9f' ]]; then
+        printf 'Unexpected ProFTPD version output: %q\n' "$version" >&2
+        return 1
+    fi
     printf '%s\n' "$version" > "$assets/version"
     printf '%s\n' "$1" > "$work/exe"
 }
@@ -42,8 +52,18 @@ case "$action" in
         ;;
     use)
         install -d "$work"/{files,state,home}
-        server=$(cygpath -au -- "$3")
-        [[ -f $server && ! -L $server ]]
+        staged="$assets/proftpd.exe"
+        if [[ ! -f $staged || -L $staged ]]; then
+            printf 'Verified staging executable is missing or is a link: %s\n' "$staged" >&2
+            exit 1
+        fi
+        server="$work/proftpd.exe"
+        cp -- "$staged" "$server"
+        digest=$(sha256sum < "$server")
+        if [[ ${digest%% *} != "$3" ]]; then
+            printf 'ProFTPD executable changed while staging it for Cygwin\n' >&2
+            exit 1
+        fi
         set_server "$server"
         ;;
     export)
