@@ -1,13 +1,35 @@
-name: Locate Windows WSL guest availability
+name: Windows WSL release checkpoints
 on:
   push:
     branches: [verify/windows-protocols-20261206]
 permissions: {}
+
 jobs:
-  host:
-    name: Read Windows subsystem state
+  payload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Build offline test inputs from the pinned public release
+        run: |
+          curl -qfsSL --retry 2 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/tools/qa/windows/split_payload.sh" -o "$RUNNER_TEMP/build.sh"
+          bash "$RUNNER_TEMP/build.sh" "$RUNNER_TEMP/release-fixture"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: release-fixture
+          path: ${{ runner.temp }}/release-fixture
+          if-no-files-found: error
+          retention-days: 3
+  verify:
+    needs: payload
+    name: Debian WSL1 / ${{ matrix.lane }}
     runs-on: windows-2022
-    timeout-minutes: 15
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [http, https, ssh, installer, native]
+    env:
+      LANE: ${{ matrix.lane }}
     steps:
       - name: Read OS and feature state
         shell: pwsh
@@ -60,13 +82,18 @@ jobs:
           $release = (& wsl.exe -d checks-$env:GITHUB_RUN_ID -u root -e /bin/cat /etc/os-release | Select-String '^PRETTY_NAME')
           if ($LASTEXITCODE -ne 0) { throw "release query exited $LASTEXITCODE" }
           Write-Host "::notice title=WSL guest boot::$release"
+      - name: Download verified offline dependencies and Linux-built fallback
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: release-fixture
+          path: ${{ runner.temp }}/wsl-inputs
       - name: Stage published inputs and verified tests for the guest
         id: inputs
         shell: pwsh
         timeout-minutes: 2
         run: |
           $path = Join-Path $env:RUNNER_TEMP 'wsl-inputs'
-          New-Item -ItemType Directory -Path $path | Out-Null
+          New-Item -Force -ItemType Directory -Path $path | Out-Null
           Set-Location $path
           $deb = 'https://raw.githubusercontent.com/thinksyncs/nmap/ec950189098c1d0a80d59f267a31c94169a9edf9/camouflage'
           $zip = 'https://raw.githubusercontent.com/thinksyncs/nmap/d56847387682fdf250f397caf9f34843cf462ae6/camouflage/downloads'
@@ -82,7 +109,7 @@ jobs:
             curl.exe -qfsSL --max-time 30 $assets[$file][0] -o $file
             if ($LASTEXITCODE -ne 0 -or (Get-FileHash $file -Algorithm SHA256).Hash -ne $assets[$file][1]) { throw "Bad download: $file" }
           }
-          foreach ($file in @('wsl_services.sh','wsl_demo.sh','ssh_probe.py','wsl_run_zip.sh')) {
+          foreach ($file in @('split_guest.sh','split_ssh.sh','split_ssh_wheels.tsv','ssh_probe.py','split_web.py','split_web.sh','split_native.sh','split_ssh_exec.c')) {
             curl.exe -qfsSL --max-time 30 "$qa/$file" -o $file
             if ($LASTEXITCODE -ne 0) { throw "Couldn't fetch $file" }
           }
@@ -91,26 +118,80 @@ jobs:
           & wsl.exe -d checks-$env:GITHUB_RUN_ID -u root -e /usr/bin/sha256sum "$guestPath/package.deb"
           if ($LASTEXITCODE -ne 0) { throw "Guest cannot access its isolated staged archive" }
           "GUEST_INPUT=$guestPath" >> $env:GITHUB_ENV
-      - name: Install dependencies into Debian with services disabled
-        id: deps
-        timeout-minutes: 7
+      - name: Install the Debian runtime
+        timeout-minutes: 5
         shell: pwsh
         run: |
-          & wsl.exe -d checks-$env:GITHUB_RUN_ID -u root -e /bin/bash "$env:GUEST_INPUT/wsl_services.sh" deps "$env:GUEST_INPUT"
+          & wsl.exe -d checks-$env:GITHUB_RUN_ID -u root -e /bin/bash "$env:GUEST_INPUT/split_guest.sh" prepare "$env:GUEST_INPUT"
           exit $LASTEXITCODE
-      - name: Run published FTP reload and data checks
-        if: always() && steps.inputs.outcome == 'success'
+      - name: Verify and extract the released files
         timeout-minutes: 2
         shell: pwsh
         run: |
-          & wsl.exe -d checks-$env:GITHUB_RUN_ID -u root -e /bin/bash "$env:GUEST_INPUT/wsl_services.sh" ftp "$env:GUEST_INPUT"
+          & wsl.exe -d checks-$env:GITHUB_RUN_ID -u root -e /bin/bash "$env:GUEST_INPUT/split_guest.sh" extract "$env:GUEST_INPUT"
           exit $LASTEXITCODE
-      - name: Run the ZIP HTTP HTTPS and SSH checks in the same Debian guest
-        if: always() && steps.inputs.outcome == 'success'
-        timeout-minutes: 4
+      - name: Check Lua and the Python loopback socket independently
+        if: matrix.lane != 'native'
+        timeout-minutes: 1
         shell: pwsh
         run: |
-          & wsl.exe -d checks-$env:GITHUB_RUN_ID -u root -e /bin/bash "$env:GUEST_INPUT/wsl_run_zip.sh" "$env:GUEST_INPUT"
+          & wsl.exe -d checks-$env:GITHUB_RUN_ID -u nobody -e /bin/bash "$env:GUEST_INPUT/split_guest.sh" runtime "$env:GUEST_INPUT"
+          exit $LASTEXITCODE
+      - name: Apply the README installer with the cached dependencies
+        if: matrix.lane == 'installer'
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          & wsl.exe -d checks-$env:GITHUB_RUN_ID -u root -e /bin/bash "$env:GUEST_INPUT/split_guest.sh" readme "$env:GUEST_INPUT"
+          exit $LASTEXITCODE
+      - name: HTTP through the released Lua adapter
+        if: matrix.lane == 'http'
+        timeout-minutes: 1
+        shell: pwsh
+        run: |
+          & wsl.exe -d checks-$env:GITHUB_RUN_ID -u nobody -e /bin/bash /tmp/split/input/split_web.sh http /tmp/split/demo
+          exit $LASTEXITCODE
+      - name: Trusted HTTPS, hostname rejection and authenticated echo
+        if: matrix.lane == 'https'
+        timeout-minutes: 1
+        shell: pwsh
+        run: |
+          & wsl.exe -d checks-$env:GITHUB_RUN_ID -u nobody -e /bin/bash /tmp/split/input/split_web.sh https /tmp/split/demo
+          exit $LASTEXITCODE
+      - name: Create CPython guest venv without pip bootstrap
+        if: matrix.lane == 'ssh'
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          & wsl.exe -d checks-$env:GITHUB_RUN_ID -u nobody -e /bin/bash /tmp/split/input/split_ssh.sh venv /tmp/split/input
+          exit $LASTEXITCODE
+      - name: Install frozen wheels and test Ed25519
+        if: matrix.lane == 'ssh'
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          & wsl.exe -d checks-$env:GITHUB_RUN_ID -u nobody -e /bin/bash /tmp/split/input/split_ssh.sh install /tmp/split/input
+          exit $LASTEXITCODE
+      - name: SSH login, denial and persistent SFTP round trip
+        if: matrix.lane == 'ssh'
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          & wsl.exe -d checks-$env:GITHUB_RUN_ID -u nobody -e /bin/bash /tmp/split/input/split_ssh.sh ssh /tmp/split/input
+          exit $LASTEXITCODE
+      - name: Debian package web forwarding and TLS
+        if: matrix.lane == 'native'
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          & wsl.exe -d checks-$env:GITHUB_RUN_ID -u root -e /bin/bash /tmp/split/input/split_native.sh web
+          exit $LASTEXITCODE
+      - name: Debian package SSH login and transfer
+        if: always() && matrix.lane == 'native' && steps.inputs.outcome == 'success'
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          & wsl.exe -d checks-$env:GITHUB_RUN_ID -u root -e /bin/bash /tmp/split/input/split_native.sh ssh
           exit $LASTEXITCODE
       - name: Remove this run's own guest
         if: always() && steps.registration.outcome == 'success'
