@@ -10,11 +10,11 @@ Use Windows CPython 3.9 or later and install the `gcc-core`, `make`, `libcrypt-d
 py -3 -I -B .\check.py --cygwin-root 'C:\cygwin64' --source-tarball '.\proftpd-1.3.9f-source.tar.gz' --build-payload '.\rebuilt-ftp'
 ```
 
-`foreground.sh` verifies the version and builds the unmodified source with `./configure --prefix=<temporary>/install --localstatedir=<temporary>/state --disable-nls --disable-auth-pam` and `make -j4 proftpd.exe`. The Cygwin toolchain and build location can affect the executable hash.
+`foreground.sh` builds the unmodified source with `./configure --prefix=<temporary>/install --localstatedir=<temporary>/state --disable-nls --disable-auth-pam` and `make -j4 proftpd.exe`. It uses GNU libtool to install the linked daemon to a temporary directory outside the source tree. If the generated installer leaves a launcher, the build selects the linked executable from `.libs`. The build checks the compiled version string and runs `proftpd.exe -v` from the installation directory before exporting it. The Cygwin toolchain and build location can affect the executable hash.
 
 ## Test the installed executable
 
-Use Cygwin x86_64 with its base tools and the `openssl` and `libcrypt2` packages. The test uses `bin/proftpd.exe` and the included FTP profiles. It opens a temporary IPv4 loopback listener, tests authentication and transfer both during and after reloading the configuration, and removes the temporary files when done.
+Use Cygwin x86_64 with its base tools and the `openssl` and `libcrypt2` packages. The test copies `bin/proftpd.exe` into a private Cygwin work directory and verifies its SHA-256. It uses the included FTP profiles, opens a temporary IPv4 loopback listener, tests authentication and transfer both during and after reloading the configuration, and removes the temporary files when done.
 
 ```powershell
 py -3 -I -B .\check.py --cygwin-root 'C:\cygwin64' --self-test

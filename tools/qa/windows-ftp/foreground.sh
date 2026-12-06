@@ -41,6 +41,10 @@ set_server() {
     printf '%s\n' "$1" > "$work/exe"
 }
 
+has_proftpd_version() {
+    [[ -f $1 ]] && grep -aqF 'ProFTPD Version 1.3.9f' "$1"
+}
+
 case "$action" in
     build)
         install -d "$work"/{files,state,home}
@@ -55,7 +59,26 @@ case "$action" in
             tail -45 "$assets/build.log" >&2
             exit 1
         fi
-        set_server "$PWD/proftpd.exe"
+        # A libtool build can leave a small launcher in the source root.
+        # Export the daemon installed by libtool to an independent directory.
+        install -d "$work/dist"
+        server="$work/dist/proftpd.exe"
+        if ! ./libtool --mode=install /usr/bin/install -m 0755 proftpd.exe "$server" \
+                > "$assets/libtool-install.log" 2>&1 || ! has_proftpd_version "$server"; then
+            for linked in .libs/proftpd.exe .libs/lt-proftpd.exe; do
+                if has_proftpd_version "$linked"; then
+                    install -m 0755 "$linked" "$server"
+                    break
+                fi
+            done
+        fi
+        if ! has_proftpd_version "$server"; then
+            tail -35 "$assets/libtool-install.log" >&2
+            printf 'Could not locate the linked ProFTPD daemon for export\n' >&2
+            exit 1
+        fi
+        cd "$work/dist"
+        set_server "$server"
         ;;
     use)
         install -d "$work"/{files,state,home}

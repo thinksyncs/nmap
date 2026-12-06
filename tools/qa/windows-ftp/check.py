@@ -92,14 +92,15 @@ def prepare_assets(assets, self_test, source_tarball):
 
 
 def checked_executable(path):
-    with path.open("rb") as stream:
-        head = stream.read(64)
-        if len(head) != 64 or head[:2] != b"MZ":
-            raise ValueError(f"Not a Windows executable: {path}")
-        stream.seek(int.from_bytes(head[60:64], "little"))
-        if stream.read(6) != b"PE\0\0\x64\x86":
-            raise ValueError(f"Not a Windows x64 executable: {path}")
-    return sha256(path)
+    image = path.read_bytes()
+    if len(image) < 64 or image[:2] != b"MZ":
+        raise ValueError(f"Not a Windows executable: {path}")
+    pe_header = int.from_bytes(image[60:64], "little")
+    if image[pe_header:pe_header + 6] != b"PE\0\0\x64\x86":
+        raise ValueError(f"Not a Windows x64 executable: {path}")
+    if f"ProFTPD Version {PROFTPD_VERSION}\n".encode("ascii") not in image:
+        raise ValueError(f"Windows executable lacks the compiled ProFTPD {PROFTPD_VERSION} version: {path}")
+    return hashlib.sha256(image).hexdigest()
 
 
 def publish_payload(assets, destination):
