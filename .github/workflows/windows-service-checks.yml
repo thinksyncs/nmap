@@ -1,4 +1,4 @@
-name: Windows WSL release checkpoints
+name: Stock Windows Nmap on WSL loopback
 on:
   push:
     branches: [verify/windows-protocols-20261206]
@@ -21,13 +21,13 @@ jobs:
           retention-days: 3
   verify:
     needs: payload
-    name: Debian WSL1 / ${{ matrix.lane }}
+    name: Windows Nmap versus WSL1 / ${{ matrix.lane }}
     runs-on: windows-2022
-    timeout-minutes: 10
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
-        lane: [http, https, ssh, installer, native]
+        lane: [web, ssh, ftp]
     env:
       LANE: ${{ matrix.lane }}
     steps:
@@ -95,6 +95,7 @@ jobs:
           $path = Join-Path $env:RUNNER_TEMP 'wsl-inputs'
           New-Item -Force -ItemType Directory -Path $path | Out-Null
           Set-Location $path
+          "WIN_INPUT=$path" >> $env:GITHUB_ENV
           $deb = 'https://raw.githubusercontent.com/thinksyncs/nmap/ec950189098c1d0a80d59f267a31c94169a9edf9/camouflage'
           $zip = 'https://raw.githubusercontent.com/thinksyncs/nmap/d56847387682fdf250f397caf9f34843cf462ae6/camouflage/downloads'
           $qa = "https://raw.githubusercontent.com/thinksyncs/nmap/$env:GITHUB_SHA/tools/qa/windows"
@@ -109,7 +110,7 @@ jobs:
             curl.exe -qfsSL --max-time 30 $assets[$file][0] -o $file
             if ($LASTEXITCODE -ne 0 -or (Get-FileHash $file -Algorithm SHA256).Hash -ne $assets[$file][1]) { throw "Bad download: $file" }
           }
-          foreach ($file in @('split_guest.sh','split_ssh.sh','split_ssh_wheels.tsv','ssh_probe.py','split_web.py','split_web.sh','split_native.sh','split_ssh_exec.c')) {
+          foreach ($file in @('split_guest.sh','split_ssh.sh','split_ssh_wheels.tsv','ssh_probe.py','split_web.py','split_web.sh','split_native.sh','split_ssh_exec.c','observer.ps1','inventory_win.ps1','inventory_web.py','inventory_ssh.py','inventory_ftp.sh')) {
             curl.exe -qfsSL --max-time 30 "$qa/$file" -o $file
             if ($LASTEXITCODE -ne 0) { throw "Couldn't fetch $file" }
           }
@@ -130,34 +131,6 @@ jobs:
         run: |
           & wsl.exe -d checks-$env:GITHUB_RUN_ID -u root -e /bin/bash "$env:GUEST_INPUT/split_guest.sh" extract "$env:GUEST_INPUT"
           exit $LASTEXITCODE
-      - name: Check Lua and the Python loopback socket independently
-        if: matrix.lane != 'native'
-        timeout-minutes: 1
-        shell: pwsh
-        run: |
-          & wsl.exe -d checks-$env:GITHUB_RUN_ID -u nobody -e /bin/bash "$env:GUEST_INPUT/split_guest.sh" runtime "$env:GUEST_INPUT"
-          exit $LASTEXITCODE
-      - name: Apply the README installer with the cached dependencies
-        if: matrix.lane == 'installer'
-        timeout-minutes: 2
-        shell: pwsh
-        run: |
-          & wsl.exe -d checks-$env:GITHUB_RUN_ID -u root -e /bin/bash "$env:GUEST_INPUT/split_guest.sh" readme "$env:GUEST_INPUT"
-          exit $LASTEXITCODE
-      - name: HTTP through the released Lua adapter
-        if: matrix.lane == 'http'
-        timeout-minutes: 1
-        shell: pwsh
-        run: |
-          & wsl.exe -d checks-$env:GITHUB_RUN_ID -u nobody -e /bin/bash /tmp/split/input/split_web.sh http /tmp/split/demo
-          exit $LASTEXITCODE
-      - name: Trusted HTTPS, hostname rejection and authenticated echo
-        if: matrix.lane == 'https'
-        timeout-minutes: 1
-        shell: pwsh
-        run: |
-          & wsl.exe -d checks-$env:GITHUB_RUN_ID -u nobody -e /bin/bash /tmp/split/input/split_web.sh https /tmp/split/demo
-          exit $LASTEXITCODE
       - name: Create CPython guest venv without pip bootstrap
         if: matrix.lane == 'ssh'
         timeout-minutes: 2
@@ -172,27 +145,47 @@ jobs:
         run: |
           & wsl.exe -d checks-$env:GITHUB_RUN_ID -u nobody -e /bin/bash /tmp/split/input/split_ssh.sh install /tmp/split/input
           exit $LASTEXITCODE
-      - name: SSH login, denial and persistent SFTP round trip
-        if: matrix.lane == 'ssh'
-        timeout-minutes: 2
+      - name: Identify the stock Windows observer
         shell: pwsh
         run: |
-          & wsl.exe -d checks-$env:GITHUB_RUN_ID -u nobody -e /bin/bash /tmp/split/input/split_ssh.sh ssh /tmp/split/input
-          exit $LASTEXITCODE
-      - name: Debian package web forwarding and TLS
-        if: matrix.lane == 'native'
-        timeout-minutes: 2
+          . "$env:WIN_INPUT/observer.ps1"
+          if (!$env:TEST_NMAP -or !$env:TEST_NMAP_DATADIR) { throw "Stock Nmap unavailable: $env:TEST_NMAP_REASON" }
+          foreach ($k in 'TEST_NMAP','TEST_NMAP_DATADIR','TEST_NMAP_VERSION','TEST_NMAP_PROBES_SHA256') {
+            "$k=$([Environment]::GetEnvironmentVariable($k))" >> $env:GITHUB_ENV
+          }
+          Write-Host "::notice title=Stock Windows observer::$env:TEST_NMAP_VERSION; database=$env:TEST_NMAP_PROBES_SHA256"
+      - name: Observe normal with the Windows scanner
         shell: pwsh
+        timeout-minutes: 4
         run: |
-          & wsl.exe -d checks-$env:GITHUB_RUN_ID -u root -e /bin/bash /tmp/split/input/split_native.sh web
-          exit $LASTEXITCODE
-      - name: Debian package SSH login and transfer
-        if: always() && matrix.lane == 'native' && steps.inputs.outcome == 'success'
-        timeout-minutes: 2
+          & "$env:WIN_INPUT/inventory_win.ps1" -Phase normal
+      - name: Observe active with the Windows scanner
         shell: pwsh
+        timeout-minutes: 4
         run: |
-          & wsl.exe -d checks-$env:GITHUB_RUN_ID -u root -e /bin/bash /tmp/split/input/split_native.sh ssh
-          exit $LASTEXITCODE
+          & "$env:WIN_INPUT/inventory_win.ps1" -Phase active
+      - name: Observe nepenthes with the Windows scanner
+        if: matrix.lane == 'ftp'
+        shell: pwsh
+        timeout-minutes: 4
+        run: |
+          & "$env:WIN_INPUT/inventory_win.ps1" -Phase nepenthes
+      - name: Observe restored with the Windows scanner
+        shell: pwsh
+        timeout-minutes: 4
+        run: |
+          & "$env:WIN_INPUT/inventory_win.ps1" -Phase restored
+      - name: Preserve the original Nmap XML and application receipts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-stock-observer-${{ matrix.lane }}
+          path: |
+            ${{ runner.temp }}/observer-results/**/*.xml
+            ${{ runner.temp }}/observer-results/**/*.json
+            ${{ runner.temp }}/observer-results/**/ready
+          retention-days: 30
+          if-no-files-found: warn
       - name: Remove this run's own guest
         if: always() && steps.registration.outcome == 'success'
         timeout-minutes: 1
