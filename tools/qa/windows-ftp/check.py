@@ -5,6 +5,7 @@ import contextlib
 import ftplib
 import hashlib
 import io
+import json
 import os
 from pathlib import Path
 import secrets
@@ -14,6 +15,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+import xml.etree.ElementTree as ET
 
 
 SOURCE_COMMIT = "d06d978448e2f58007873f30ac14ce74873b00ae"
@@ -36,6 +38,8 @@ GREETINGS = {
     "restored": NORMAL,
 }
 TRANSFER_BYTES = 65_536
+NMAP_VERSION = "7.993"
+NMAP_PROBES_SHA256 = "57cc029b3610a55124e35bf1cb4830010ecf19d678298bafbee2ed8482bb4239"
 
 
 def fetch(destination, url, digest, limit):
@@ -79,7 +83,46 @@ def retrieve(client):
     return output.getvalue()
 
 
-def check_transfers(port, password, daemon, helper):
+def stock_observer(results):
+    executable = Path(os.environ["TEST_NMAP"]).resolve(strict=True)
+    data = Path(os.environ["TEST_NMAP_DATADIR"]).resolve(strict=True)
+    env = {name: value for name, value in os.environ.items() if name.upper() not in {"NMAP_ARGS", "NMAPDIR"}}
+    version = subprocess.check_output([executable, "--unprivileged", "--version"],
+                                      env=env, timeout=10, text=True).splitlines()[0].split()
+    probe_sha = hashlib.sha256((data / "nmap-service-probes").read_bytes()).hexdigest()
+    if version[:3] != ["Nmap", "version", NMAP_VERSION] or probe_sha != NMAP_PROBES_SHA256:
+        raise ValueError("Nmap executable version or stock probe database differs from the pinned inputs")
+    results.mkdir(parents=True)
+
+    def observe(phase, port):
+        xml = results / (phase + ".xml")
+        scan = subprocess.run([executable, "--datadir", data, "--unprivileged", "-sT", "-Pn", "-n", "-sV",
+                               "--host-timeout", "90s", "-p", str(port), "-oX", xml, LOOPBACK],
+                              env=env, capture_output=True, timeout=110)
+        if scan.returncode:
+            raise RuntimeError(f"Nmap exited {scan.returncode}: {scan.stderr.decode(errors='replace')[-500:]}")
+        raw = xml.read_bytes()
+        root = ET.fromstring(raw)
+        hosts = root.findall("host")
+        finished = root.find("runstats/finished[@exit='success']")
+        if (root.tag != "nmaprun" or root.get("version") != NMAP_VERSION or finished is None or len(hosts) != 1
+                or hosts[0].find("status[@state='up']") is None
+                or hosts[0].find(f"address[@addr='{LOOPBACK}'][@addrtype='ipv4']") is None):
+            raise ValueError("Incomplete stock Nmap observation of the fixture")
+        ports = hosts[0].findall("ports/port")
+        if (len(ports) != 1 or ports[0].get("portid") != str(port) or ports[0].get("protocol") != "tcp"
+                or ports[0].find("state[@state='open']") is None):
+            raise ValueError("Nmap did not report the fixture's open TCP port")
+        service = ports[0].find("service")
+        fields = {} if service is None else service.attrib
+        return {"phase": phase, "port": port, "state": "open",
+                **{key: fields.get(key, "") for key in ("name", "tunnel", "product", "version", "method", "conf")},
+                "xml_sha256": hashlib.sha256(raw).hexdigest(), "nmap": NMAP_VERSION, "probes_sha256": probe_sha}
+
+    return observe
+
+
+def check_transfers(port, password, daemon, helper, observe=None, results=None):
     previous = None
     with contextlib.ExitStack() as sessions:
         for phase, greeting in GREETINGS.items():
@@ -106,13 +149,26 @@ def check_transfers(port, password, daemon, helper):
                 fresh.storbinary("STOR object.bin", io.BytesIO(payload))
                 if retrieve(fresh) != payload or retrieve(held) != payload:
                     raise AssertionError("New or held control session returned different bytes")
+            if observe is not None:
+                if daemon.poll() is not None:
+                    raise RuntimeError("The fixture exited before the observation")
+                receipt = observe(phase, port)
+                with connect(port) as fresh:
+                    if (not fresh.login("qa", password).startswith("230 ")
+                            or retrieve(fresh) != payload or retrieve(held) != payload):
+                        raise AssertionError("FTP post-observation login or transfer failed")
+                receipt["application_after"] = "pass"
+                notice = json.dumps(receipt, separators=(",", ":"))
+                (results / (phase + ".json")).write_text(notice + "\n", encoding="utf-8")
+                print(f"::notice title=Windows Nmap ftp {phase} {port}::{notice.replace('%', '%25')}", flush=True)
             previous = payload
             digest = hashlib.sha256(payload).hexdigest()
             print(f"::notice title=FTP Cygwin {phase}::port={port}, wrong=530, "
                   f"STOR/RETR={TRANSFER_BYTES}, held=pass, sha256={digest}", flush=True)
 
 
-def exercise(cygwin, assets):
+def exercise(cygwin, assets, results=None):
+    observe = stock_observer(results) if results is not None else None
     bash = cygwin / "bin" / "bash.exe"
     cygpath = cygwin / "bin" / "cygpath.exe"
     for dependency in (bash, cygpath, *(cygwin / "bin" / (name + ".exe")
@@ -149,7 +205,7 @@ def exercise(cygwin, assets):
         with (assets / "startup.log").open("wb") as log:
             process = subprocess.Popen([*args, "run", assets], cwd=assets, env=env, stdout=log, stderr=log)
             try:
-                check_transfers(port, password, process, helper)
+                check_transfers(port, password, process, helper, observe, results)
             finally:
                 if process.poll() is None:
                     with contextlib.suppress(OSError, RuntimeError, subprocess.SubprocessError):
@@ -171,11 +227,13 @@ def exercise(cygwin, assets):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cygwin-root", type=Path, required=True)
+    parser.add_argument("--observer-results", type=Path,
+                        help="Fresh directory for optional stock Nmap XML and application receipts")
     args = parser.parse_args()
     if os.name != "nt":
         parser.error("Run this check with Windows CPython")
     with tempfile.TemporaryDirectory(prefix="proftpd-qa-") as scratch:
-        exercise(args.cygwin_root.resolve(strict=True), Path(scratch))
+        exercise(args.cygwin_root.resolve(strict=True), Path(scratch), args.observer_results)
 
 
 if __name__ == "__main__":

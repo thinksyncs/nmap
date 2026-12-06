@@ -3,6 +3,7 @@ name: Read the Windows inventory results
 on:
   push:
     branches: ['verify/windows-native-results']
+    paths: ['.github/workflows/windows-demo-results.yml']
 
 permissions:
   actions: read

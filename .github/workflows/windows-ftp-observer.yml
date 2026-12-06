@@ -1,0 +1,44 @@
+name: Stock Windows Nmap inventory of the local FTP fixture
+
+on:
+  push:
+    branches: ['verify/windows-native-results']
+    paths:
+      - '.github/workflows/windows-ftp-observer.yml'
+      - 'tools/qa/windows-ftp/**'
+
+permissions: {}
+
+jobs:
+  ftp:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - name: Retrieve source for this commit
+        shell: pwsh
+        run: |
+          $source = Join-Path $env:RUNNER_TEMP 'source.tar.gz'
+          curl.exe -qfsSL --retry 2 --max-time 60 "https://codeload.github.com/$env:GITHUB_REPOSITORY/tar.gz/$env:GITHUB_SHA" -o $source
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          tar.exe -xzf $source --strip-components 1
+          exit $LASTEXITCODE
+      - name: Set up the isolated Cygwin build tools
+        uses: cygwin/cygwin-install-action@cbd7f4df4203f563b16dee7511c809e08742504a
+        with:
+          install-dir: 'D:\cygwin-ftp'
+          add-to-path: 'false'
+          packages: gcc-core make libcrypt-devel openssl
+      - name: Check transfers and record the Windows stock service inventory
+        shell: pwsh
+        run: |
+          . ./tools/qa/windows-observer/observer.ps1
+          if (!$env:TEST_NMAP) { throw "Windows Nmap is unavailable: $env:TEST_NMAP_REASON" }
+          python.exe -I -B tools/qa/windows-ftp/check.py --cygwin-root 'D:\cygwin-ftp' --observer-results (Join-Path $env:RUNNER_TEMP 'ftp-observer')
+          exit $LASTEXITCODE
+      - name: Preserve stock Nmap XML and transfer checks
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-ftp-stock-inventory
+          path: ${{ runner.temp }}/ftp-observer/
+          if-no-files-found: warn

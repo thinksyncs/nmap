@@ -2,6 +2,7 @@ name: FTP on Windows with Cygwin
 
 on:
   push:
+    branches-ignore: ['verify/windows-native-results']
     paths:
       - 'tools/qa/windows-ftp/**'
       - '.github/workflows/windows-ftp.yml'
