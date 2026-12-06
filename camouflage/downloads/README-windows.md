@@ -42,6 +42,12 @@ Set-Location -LiteralPath "$env:LOCALAPPDATA\basehttp-demo"
 
 For your own SFTP test, keep the sample directory on a fixed local drive in your user profile. The Windows workflow uses dedicated test keys to verify a real SSH login and SFTP transfer. [Windows demo workflow](https://github.com/thinksyncs/nmap/actions/workflows/windows-demo.yml)
 
-For HTTPS, use a separate TLS terminator in front of the adapter. The Windows workflow checks that arrangement with a temporary certificate.
+## Use HTTPS with Nginx
+
+Keep the HTTP adapter running on port 18080. Unpack the official Windows Nginx ZIP and copy the demo's `nginx-windows.conf` into the folder with `nginx.exe`. Add your TLS certificate as `leaf.pem` and its private key as `leaf-key.pem` in that folder. Use a certificate your client trusts with `127.0.0.1` in its subject alternative names. [Windows Nginx](https://github.com/nginx/nginx/releases/tag/release-1.31.10)
+
+From the Nginx folder, run `./nginx.exe -c nginx-windows.conf` and open `https://127.0.0.1:39443/health`. The test verified that a trusted certificate works and that the client refuses a different hostname. Stop Nginx with `./nginx.exe -c nginx-windows.conf -s quit`. [Windows HTTPS test](https://github.com/thinksyncs/nmap/actions/runs/47664337450)
+
+## FTP
 
 For FTP, use the Debian package in a Debian 13 WSL 1 guest. The separate Cygwin workflow builds and tests upstream ProFTPD 1.3.9f on Windows. [Debian package instructions](https://github.com/thinksyncs/nmap/blob/feat/native-service-package/camouflage/native/README.md) · [Cygwin FTP workflow](https://github.com/thinksyncs/nmap/actions/workflows/windows-ftp.yml)

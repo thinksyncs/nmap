@@ -29,6 +29,7 @@ try {
     }
     Copy-Item -LiteralPath (Join-Path $assets 'README-windows.md') -Destination (Join-Path $root 'README.md')
     Copy-Item -LiteralPath (Join-Path $assets 'README-windows-ja.md') -Destination (Join-Path $root 'README-ja.md')
+    Copy-Item -LiteralPath (Join-Path $assets 'nginx-windows.conf') -Destination $root
     foreach ($name in 'lua_windows.c','lua_windows.manifest') {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $runtime
     }

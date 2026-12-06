@@ -42,6 +42,12 @@ Set-Location -LiteralPath "$env:LOCALAPPDATA\basehttp-demo"
 
 SFTP を手動で試すときは、ローカル固定ドライブ上のユーザープロファイル内に専用フォルダーを用意してください。Windows のワークフローでは、専用鍵で SSH にログインし、SFTP 転送も確認します。[Windows デモの実行一覧](https://github.com/thinksyncs/nmap/actions/workflows/windows-demo.yml)
 
-HTTPS を使う場合は、アダプターの手前で別途 TLS を終端します。Windows のワークフローでは一時証明書を使ってこの構成を検証します。
+## Nginx で HTTPS を使う
+
+HTTP アダプターをポート 18080 で起動したまま、公式の Windows 用 Nginx ZIP を展開します。デモに同梱した `nginx-windows.conf` を `nginx.exe` と同じフォルダーへコピーし、TLS 証明書を `leaf.pem`、秘密鍵を `leaf-key.pem` として置きます。証明書はクライアントが信頼するものを使い、SAN に `127.0.0.1` を含めてください。[Windows 版 Nginx](https://github.com/nginx/nginx/releases/tag/release-1.31.10)
+
+Nginx のフォルダーで `./nginx.exe -c nginx-windows.conf` を実行し、`https://127.0.0.1:39443/health` を開きます。検証では、正しい証明書で接続でき、ホスト名の不一致は拒否されることを確認しました。終了は `./nginx.exe -c nginx-windows.conf -s quit` です。[Windows の HTTPS 検証](https://github.com/thinksyncs/nmap/actions/runs/47664337450)
+
+## FTP
 
 FTP を試す場合は、WSL 1 の Debian 13 で Debian パッケージを使います。Cygwin のワークフローでは、Windows 上で ProFTPD 1.3.9f をソースからビルドして動作を確認します。[Debian パッケージの手順](https://github.com/thinksyncs/nmap/blob/feat/native-service-package/camouflage/native/README.md) · [Cygwin の FTP 検証](https://github.com/thinksyncs/nmap/actions/workflows/windows-ftp.yml)
