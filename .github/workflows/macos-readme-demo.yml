@@ -1,0 +1,103 @@
+name: macOS README demo verification
+on:
+  push:
+    branches: [verify/macos-readme-20261206]
+permissions:
+  contents: read
+
+jobs:
+  demo:
+    name: README install on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-26
+            expected_arch: arm64
+            receipt: apple
+          - os: macos-15-intel
+            expected_arch: x86_64
+            receipt: intel
+    outputs:
+      apple: ${{ steps.system.outputs.apple }}
+      intel: ${{ steps.system.outputs.intel }}
+    env:
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_SYSTEM: /dev/null
+      GIT_CONFIG_GLOBAL: /dev/null
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.hooksPath
+      GIT_CONFIG_VALUE_0: /dev/null
+      GIT_CONFIG_KEY_1: core.fsmonitor
+      GIT_CONFIG_VALUE_1: 'false'
+      GIT_ALLOW_PROTOCOL: https
+      GIT_SSH_COMMAND: /usr/bin/false
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - name: Record the operating system, architecture and Xcode command line tools
+        id: system
+        env:
+          EXPECTED_ARCH: ${{ matrix.expected_arch }}
+          RECEIPT: ${{ matrix.receipt }}
+        run: |
+          set -eu
+          test "$(uname -s)" = Darwin
+          arch=$(uname -m)
+          test "$arch" = "$EXPECTED_ARCH"
+          version=$(sw_vers -productVersion)
+          model=$(sysctl -n hw.model)
+          printf '%s=macOS %s %s (%s)\n' "$RECEIPT" "$version" "$arch" "$model" >> "$GITHUB_OUTPUT"
+          {
+            sw_vers
+            printf 'architecture=%s\nmodel=%s\n' "$arch" "$model"
+            xcode-select -p
+            xcrun clang --version
+          } | tee "$RUNNER_TEMP/mac-platform.txt"
+      - name: Provide Python with venv for the optional SSH demo
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Download the test harness from the triggering revision
+        run: |
+          curl -q --fail --silent --show-error --location --proto '=https' \
+            "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/tools/qa/verify-macos-readme.sh" \
+            -o "$RUNNER_TEMP/verify-macos-readme.sh"
+      - name: Install the published ZIP and verify HTTP, SSH and SFTP over loopback
+        run: |
+          /bin/bash "$RUNNER_TEMP/verify-macos-readme.sh" "$RUNNER_TEMP/mac-demo.json"
+      - name: Summarize the measured results
+        if: ${{ !cancelled() }}
+        run: |
+          test -f "$RUNNER_TEMP/mac-demo.json" || exit 0
+          python3 - "$RUNNER_TEMP/mac-demo.json" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as source:
+              report = json.load(source)
+          kind = "notice" if report["outcome"] == "pass" else "error"
+          print("::" + kind + " title=README demo measurement::" + json.dumps(report, separators=(",", ":")))
+          PY
+          {
+            echo '### macOS README demo results'
+            echo '~~~'
+            cat "$RUNNER_TEMP/mac-platform.txt" "$RUNNER_TEMP/mac-demo.json"
+            echo
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Save the platform record and demo measurements
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: readme-demo-${{ matrix.os }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/mac-platform.txt
+            ${{ runner.temp }}/mac-demo.json
+          retention-days: 30
+  summary:
+    needs: demo
+    name: Verified HTTP + SSH on ${{ needs.demo.outputs.apple }} and ${{ needs.demo.outputs.intel }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm both Mac jobs passed
+        run: echo 'Both macOS jobs installed the published demo and passed their application tests.'
