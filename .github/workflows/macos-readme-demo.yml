@@ -65,18 +65,27 @@ jobs:
             "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/tools/qa/verify-macos-readme.sh" \
             -o "$RUNNER_TEMP/verify-macos-readme.sh"
       - name: Install the published ZIP and verify HTTP, SSH and SFTP over loopback
+        id: demo
         run: |
           /bin/bash "$RUNNER_TEMP/verify-macos-readme.sh" "$RUNNER_TEMP/mac-demo.json"
+      - name: Independently test SSH if the HTTP check failed
+        if: ${{ failure() && steps.demo.outcome == 'failure' }}
+        env:
+          README_DEMO_FOCUS: ssh
+        run: |
+          /bin/bash "$RUNNER_TEMP/verify-macos-readme.sh" "$RUNNER_TEMP/mac-ssh.json"
       - name: Summarize the measured results
         if: ${{ !cancelled() }}
         run: |
           test -f "$RUNNER_TEMP/mac-demo.json" || exit 0
-          python3 - "$RUNNER_TEMP/mac-demo.json" <<'PY'
+          python3 - "$RUNNER_TEMP/mac-demo.json" "$RUNNER_TEMP/mac-ssh.json" <<'PY'
           import json, sys
-          with open(sys.argv[1], encoding="utf-8") as source:
-              report = json.load(source)
-          kind = "notice" if report["outcome"] == "pass" else "error"
-          print("::" + kind + " title=README demo measurement::" + json.dumps(report, separators=(",", ":")))
+          from pathlib import Path
+          for filename in map(Path, sys.argv[1:]):
+              if filename.is_file():
+                  report = json.loads(filename.read_text())
+                  kind = "notice" if report["outcome"] == "pass" else "error"
+                  print("::" + kind + " title=README demo measurement::" + json.dumps(report, separators=(",", ":")))
           PY
           {
             echo '### macOS README demo results'
@@ -93,6 +102,7 @@ jobs:
           path: |
             ${{ runner.temp }}/mac-platform.txt
             ${{ runner.temp }}/mac-demo.json
+            ${{ runner.temp }}/mac-ssh.json
           retention-days: 30
   summary:
     needs: demo

@@ -44,6 +44,12 @@ record = {"outcome": "pass" if rc == "0" else "fail", "last_step": step,
           "revision": revision, "platform": platform.system(), "kernel": platform.release(),
           "macos": platform.mac_ver()[0] or None, "architecture": platform.machine(),
           "python": platform.python_version(), "checks": values}
+if rc != "0":
+    record["diagnostics"] = {}
+    for filename in ("app.log", "adapter.log", "ssh.log", "health.headers", "health.body", "unit.log"):
+        path = Path(filename)
+        if path.is_file():
+            record["diagnostics"][filename] = path.read_bytes()[-600:].decode("utf-8", "replace")
 with open(target, "x", encoding="utf-8") as stream:
     json.dump(record, stream, ensure_ascii=False, indent=2)
     stream.write("\n")
@@ -54,6 +60,8 @@ PY
 }
 trap finish EXIT
 trap 'exit 1' HUP INT TERM
+set -E
+trap 'record failure_line "$LINENO"' ERR
 
 wait_for_log() {
   pid=$1 log=$2 phrase=$3
@@ -105,26 +113,38 @@ record lua "$(liblua/lua -v)"
 record asyncssh "$(.ssh-venv/bin/python -c 'import asyncssh; print(asyncssh.__version__)')"
 record cryptography "$(.ssh-venv/bin/python -c 'import cryptography; print(cryptography.__version__)')"
 
-step=http
+if [ "${README_DEMO_FOCUS:-both}" != ssh ]; then
+step=http_app_start
 python3 camouflage/reference_app.py --port 18081 --presentation basehttp >"$scratch/app.log" 2>&1 &
 app_pid=$!
 wait_for_log "$app_pid" "$scratch/app.log" '127.0.0.1:18081'
+step=http_adapter_start
 python3 camouflage/adapter.py --listen-port 18080 --backend-port 18081 \
   --mode dionaea-sip --lua "$PWD/liblua/lua" >"$scratch/adapter.log" 2>&1 &
 adapter_pid=$!
 wait_for_log "$adapter_pid" "$scratch/adapter.log" '"listen":'
 local_curl() { curl -q -sS --noproxy '*' --max-time 10 "$@"; }
+step=http_health_request
 code=$(local_curl -D "$scratch/health.headers" -o "$scratch/health.body" -w '%{http_code}' http://127.0.0.1:18080/health)
+record http_status "$code"
+step=http_verify_response
 [ "$code" = 200 ]
-tr -d '\r' <"$scratch/health.headers" | grep -Fxi 'Server: BaseHTTP' >/dev/null
-printf 'ok\n' | cmp -s - "$scratch/health.body"
+python3 - "$scratch/health.headers" "$scratch/health.body" <<'PY'
+import sys
+from pathlib import Path
+headers, body = (Path(name).read_bytes() for name in sys.argv[1:])
+if b"server: basehttp" not in headers.lower().splitlines() or body != b"ok\n":
+    raise SystemExit("Unexpected HTTP response")
+PY
 record http_health '200; Server: BaseHTTP; body: ok followed by newline'
+step=http_authenticated_echo
 printf 'demo\000echo\377' >"$scratch/echo"
 local_curl -f -o /dev/null -c "$scratch/cookies" -H 'Content-Type: application/json' \
   --data '{"username":"alice","password":"local-test-password"}' http://127.0.0.1:18080/login
 code=$(local_curl -b "$scratch/cookies" --data-binary "@$scratch/echo" -o "$scratch/echo.out" -w '%{http_code}' http://127.0.0.1:18080/echo)
 [ "$code" = 200 ] && cmp "$scratch/echo" "$scratch/echo.out" || exit 1
 record http_post_echo '200; authenticated binary echo matched'
+fi
 
 step=packaged_unit_tests
 .ssh-venv/bin/python -B -m unittest camouflage.tests.test_ssh_service >"$scratch/unit.log" 2>&1 || { cat "$scratch/unit.log" >&2; exit 1; }
