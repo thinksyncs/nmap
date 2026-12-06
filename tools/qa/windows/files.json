@@ -1,1 +1,19 @@
-{"installer":["bootstrap.ps1","installer.ps1"]}
+{
+  "installer": [
+    "bootstrap.ps1",
+    "installer.ps1"
+  ],
+  "web": [
+    "bootstrap.ps1",
+    "web.ps1",
+    "observer.ps1",
+    "web_checks.py",
+    "web_tls.py"
+  ],
+  "ssh": [
+    "bootstrap.ps1",
+    "ssh.ps1",
+    "observer.ps1",
+    "ssh_probe.py"
+  ]
+}
