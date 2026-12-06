@@ -98,7 +98,8 @@ def checked_executable(path):
     pe_header = int.from_bytes(image[60:64], "little")
     if image[pe_header:pe_header + 6] != b"PE\0\0\x64\x86":
         raise ValueError(f"Not a Windows x64 executable: {path}")
-    if f"ProFTPD Version {PROFTPD_VERSION}\n".encode("ascii") not in image:
+    version = f"ProFTPD Version {PROFTPD_VERSION}".encode("ascii")
+    if not any(version + ending in image for ending in (b"\0", b"\n")):
         raise ValueError(f"Windows executable lacks the compiled ProFTPD {PROFTPD_VERSION} version: {path}")
     return hashlib.sha256(image).hexdigest()
 

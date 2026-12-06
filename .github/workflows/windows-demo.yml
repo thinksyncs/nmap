@@ -37,8 +37,15 @@ jobs:
       - name: Build and stage ProFTPD and its corresponding source
         shell: pwsh
         run: |
-          python.exe -I -B tools/qa/windows-ftp/check.py --cygwin-root "$env:RUNNER_TEMP/cygwin-demo" --build-payload "$env:RUNNER_TEMP/ftp-payload"
-          exit $LASTEXITCODE
+          $log = & python.exe -I -B tools/qa/windows-ftp/check.py --cygwin-root "$env:RUNNER_TEMP/cygwin-demo" --build-payload "$env:RUNNER_TEMP/ftp-payload" 2>&1 | Out-String
+          $status = $LASTEXITCODE
+          Write-Host $log
+          if ($status -ne 0) {
+            $detail = ($log -split '\r?\n' | Where-Object { $_ } | Select-Object -Last 18) -join ' / '
+            if ($detail.Length -gt 3000) { $detail = $detail.Substring($detail.Length - 3000) }
+            Write-Host "::error title=ProFTPD packaging diagnostic::$($detail.Replace('%','%25'))"
+          }
+          exit $status
       - name: Assemble the Windows ZIP and record its hashes
         id: package
         shell: pwsh
