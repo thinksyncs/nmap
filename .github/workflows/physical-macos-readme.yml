@@ -1,0 +1,53 @@
+name: README verification on an available physical Mac
+on:
+  push:
+    branches: [verify/physical-macos-readme-20261206]
+permissions: {}
+jobs:
+  demo:
+    name: Verify the published ZIP on a repository-provided Mac
+    runs-on: [self-hosted, macOS]
+    timeout-minutes: 12
+    env:
+      TMPDIR: /tmp
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_SYSTEM: /dev/null
+      GIT_CONFIG_GLOBAL: /dev/null
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.hooksPath
+      GIT_CONFIG_VALUE_0: /dev/null
+      GIT_CONFIG_KEY_1: core.fsmonitor
+      GIT_CONFIG_VALUE_1: 'false'
+      GIT_SSH_COMMAND: /usr/bin/false
+      GIT_ALLOW_PROTOCOL: https
+    steps:
+      - name: Check the OS and hardware before running the demo
+        shell: bash
+        run: |
+          set -eu
+          test "$(uname -s)" = Darwin
+          model=$(sysctl -n hw.model)
+          hv=$(sysctl -n kern.hv_vmm_present 2>/dev/null || true)
+          case "$model" in Mac[0-9]*|MacBook*|Macmini*|MacPro*|iMac*|MacStudio*) ;; *) echo 'No physical Apple model identified'; exit 1 ;; esac
+          test "$hv" != 1 || { echo 'Hypervisor guest detected'; exit 1; }
+          printf 'OS %s, architecture %s, model %s, virtualization flag %s\n' "$(sw_vers -productVersion)" "$(uname -m)" "$model" "${hv:-unavailable}"
+          xcode-select -p >/dev/null
+          python3 -c 'import sys,venv; sys.exit(0 if sys.version_info >= (3,10) else "Python 3.10+ is required")'
+      - name: Install and test entirely in a temporary directory
+        shell: bash
+        run: |
+          set -eu
+          scratch=$(mktemp -d /tmp/physical-mac-demo.XXXXXXXX)
+          trap 'rm -rf -- "$scratch"' EXIT
+          curl -q -fsSL --proto '=https' --proto-redir '=https' \
+            https://raw.githubusercontent.com/thinksyncs/nmap/609f000ad83dcb94b7bb6a5c626fee28225341e4/tools/qa/verify-macos-readme.sh \
+            -o "$scratch/demo.sh"
+          /bin/bash "$scratch/demo.sh" "$scratch/result.json"
+          python3 - "$scratch/result.json" <<'PY'
+          import json, sys
+          with open(sys.argv[1]) as f:
+              result = json.load(f)
+          brief = {k: result["checks"][k] for k in ("hardware_model", "http_health", "ssh_status", "sftp_round_trip_bytes")}
+          brief["macos"], brief["arch"] = result["macos"], result["architecture"]
+          print("::notice title=Physical Mac README results::" + json.dumps(brief))
+          PY
