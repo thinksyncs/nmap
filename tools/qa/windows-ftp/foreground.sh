@@ -17,13 +17,20 @@ fi
 export HOME="$work/home"
 
 set_server() {
-    local version
+    local version status
     if [[ ! -f $1 || -L $1 ]]; then
         printf 'ProFTPD executable is missing or is a link: %s\n' "$1" >&2
         return 1
     fi
-    if ! version=$("$1" -v); then
-        printf 'Could not execute ProFTPD version check from %s\n' "$1" >&2
+    if version=$("$1" -v); then
+        :
+    else
+        status=$?
+        printf 'ProFTPD version check exited %s from %s with output %q\n' "$status" "$1" "$version" >&2
+        ls -l -- "$1" >&2 || :
+        if command -v cygcheck >/dev/null; then
+            cygcheck "$(cygpath -aw -- "$1")" 2>&1 | sed -n '1,20p' >&2 || :
+        fi
         return 1
     fi
     if [[ $version != 'ProFTPD Version 1.3.9f' ]]; then
@@ -59,7 +66,8 @@ case "$action" in
         fi
         server="$work/proftpd.exe"
         cp -- "$staged" "$server"
-        digest=$(sha256sum < "$server")
+        chmod 700 -- "$server"
+        digest=$(sha256sum --binary < "$server")
         if [[ ${digest%% *} != "$3" ]]; then
             printf 'ProFTPD executable changed while staging it for Cygwin\n' >&2
             exit 1

@@ -224,6 +224,7 @@ def exercise(cygwin, assets, *, destination=None, self_test=False, source_tarbal
         raise FileExistsError(f"Choose an unused FTP payload destination: {destination}")
     launcher = Path(__file__).with_name("foreground.sh")
     env = {**os.environ, "HOME": str(assets), "LC_ALL": "C.UTF-8", "BASH_ENV": "/dev/null"}
+    env["PATH"] = os.pathsep.join((str(cygwin / "bin"), os.environ.get("PATH", os.defpath)))
     script = subprocess.check_output([cygpath, "-au", launcher], encoding="utf-8", env=env, timeout=10).rstrip("\r\n")
     args = (bash, "--noprofile", "--norc", script)
 
