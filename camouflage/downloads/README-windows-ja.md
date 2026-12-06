@@ -1,6 +1,6 @@
 # Windows x64 用の HTTP・SSH デモ
 
-デモは `127.0.0.1` で待ち受けます。Windows PowerShell 5.1 または PowerShell 7 と、x64 版の CPython 3.9 以降を用意してください。SSH には Python 3.10 以降が必要で、インストール時に PyPI から依存パッケージを取得します。Windows 用の Lua は同梱されています。
+デモは `127.0.0.1` で待ち受けます。Windows PowerShell 5.1 または PowerShell 7 と、x64 版の CPython 3.9 以降を用意してください。SSH には Python 3.10 以降が必要で、インストール時に PyPI から依存パッケージを取得します。Windows 用の Lua は同梱しています。検証環境は Windows Server 2022 x64 です。
 
 ## インストール
 
@@ -40,6 +40,8 @@ Set-Location -LiteralPath "$env:LOCALAPPDATA\basehttp-demo"
 & .\.ssh-venv\Scripts\python.exe -B -m unittest camouflage.tests.test_ssh_service
 ```
 
-Windows のワークフローでは、Windows Server 2022 x64 上で専用鍵を使い、実際の SSH ログインと SFTP 転送も確認します。[Windows デモの実行一覧](https://github.com/thinksyncs/nmap/actions/workflows/windows-demo.yml)
+SFTP を手動で試すときは、ローカル固定ドライブ上のユーザープロファイル内に専用フォルダーを用意してください。Windows のワークフローでは、専用鍵で SSH にログインし、SFTP 転送も確認します。[Windows デモの実行一覧](https://github.com/thinksyncs/nmap/actions/workflows/windows-demo.yml)
 
-HTTPS を使う場合は、アダプターの手前で別途 TLS を終端します。Windows のワークフローでは一時証明書を使ってこの構成を検証します。Windows で FTP を試す場合は、WSL 1 の Debian 13 で Debian パッケージを使います。[Windows と WSL 1 の検証結果](https://github.com/thinksyncs/nmap/actions/runs/47660264757) · [Debian パッケージの手順](https://github.com/thinksyncs/nmap/blob/feat/native-service-package/camouflage/native/README.md)
+HTTPS を使う場合は、アダプターの手前で別途 TLS を終端します。Windows のワークフローでは一時証明書を使ってこの構成を検証します。
+
+FTP を試す場合は、WSL 1 の Debian 13 で Debian パッケージを使います。Cygwin のワークフローでは、Windows 上で ProFTPD 1.3.9f をソースからビルドして動作を確認します。[Debian パッケージの手順](https://github.com/thinksyncs/nmap/blob/feat/native-service-package/camouflage/native/README.md) · [Cygwin の FTP 検証](https://github.com/thinksyncs/nmap/actions/workflows/windows-ftp.yml)

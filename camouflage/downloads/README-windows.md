@@ -1,6 +1,6 @@
 # HTTP and SSH demo for Windows x64
 
-The demo listens on `127.0.0.1`. Use Windows PowerShell 5.1 or PowerShell 7 and install x64 CPython 3.9 or later. The SSH demo requires Python 3.10 or later and downloads its dependencies from PyPI. The package includes the native Lua executable.
+The demo listens on `127.0.0.1`. Use Windows PowerShell 5.1 or PowerShell 7 and install x64 CPython 3.9 or later. The SSH demo requires Python 3.10 or later and downloads its dependencies from PyPI. The package includes the native Lua executable and was tested on Windows Server 2022 x64.
 
 ## Install
 
@@ -40,6 +40,8 @@ Set-Location -LiteralPath "$env:LOCALAPPDATA\basehttp-demo"
 & .\.ssh-venv\Scripts\python.exe -B -m unittest camouflage.tests.test_ssh_service
 ```
 
-The Windows workflow also uses dedicated test keys to verify a real SSH login and SFTP transfer on a Windows Server 2022 x64 runner. [Windows demo workflow](https://github.com/thinksyncs/nmap/actions/workflows/windows-demo.yml)
+For your own SFTP test, keep the sample directory on a fixed local drive in your user profile. The Windows workflow uses dedicated test keys to verify a real SSH login and SFTP transfer. [Windows demo workflow](https://github.com/thinksyncs/nmap/actions/workflows/windows-demo.yml)
 
-For HTTPS, use a separate TLS terminator in front of the adapter. The Windows workflow checks that arrangement with a temporary certificate. For FTP on Windows, use the Debian package in a Debian 13 WSL 1 guest. [Windows and WSL 1 measurements](https://github.com/thinksyncs/nmap/actions/runs/47660264757) · [Debian package overview](https://github.com/thinksyncs/nmap/blob/feat/native-service-package/README.md)
+For HTTPS, use a separate TLS terminator in front of the adapter. The Windows workflow checks that arrangement with a temporary certificate.
+
+For FTP, use the Debian package in a Debian 13 WSL 1 guest. The separate Cygwin workflow builds and tests upstream ProFTPD 1.3.9f on Windows. [Debian package instructions](https://github.com/thinksyncs/nmap/blob/feat/native-service-package/camouflage/native/README.md) · [Cygwin FTP workflow](https://github.com/thinksyncs/nmap/actions/workflows/windows-ftp.yml)
