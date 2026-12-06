@@ -7,7 +7,7 @@ jobs:
   host:
     name: Read Windows subsystem state
     runs-on: windows-2022
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - name: Read OS and feature state
         shell: pwsh
@@ -60,6 +60,58 @@ jobs:
           $release = (& wsl.exe -d checks-$env:GITHUB_RUN_ID -u root -e /bin/cat /etc/os-release | Select-String '^PRETTY_NAME')
           if ($LASTEXITCODE -ne 0) { throw "release query exited $LASTEXITCODE" }
           Write-Host "::notice title=WSL guest boot::$release"
+      - name: Stage published inputs and verified tests for the guest
+        id: inputs
+        shell: pwsh
+        timeout-minutes: 2
+        run: |
+          $path = Join-Path $env:RUNNER_TEMP 'wsl-inputs'
+          New-Item -ItemType Directory -Path $path | Out-Null
+          Set-Location $path
+          $deb = 'https://raw.githubusercontent.com/thinksyncs/nmap/ec950189098c1d0a80d59f267a31c94169a9edf9/camouflage'
+          $zip = 'https://raw.githubusercontent.com/thinksyncs/nmap/d56847387682fdf250f397caf9f34843cf462ae6/camouflage/downloads'
+          $qa = "https://raw.githubusercontent.com/thinksyncs/nmap/$env:GITHUB_SHA/tools/qa/windows"
+          $assets = @{
+            'package.deb' = @("$deb/downloads/service-camouflage_1.6.0_amd64.deb",'12bcdc4be26b0020ef7893826ab9221434086281e50f3abfcf3ce69987593164')
+            'ftp-reload.sh' = @("$deb/native/tests/ftp-reload.sh",'1fd607e8e5e75c5e8560e96d8d2da01a790a9c8640e04c66f140a375517f256e')
+            'proftpd-fixture.sh' = @("$deb/native/tests/proftpd-fixture.sh",'ef5070aeabab2704fe3030487915ce1afbe84bf7f06dd6b2bd42d759f6d6b195')
+            'basehttp-demo.zip' = @("$zip/basehttp-demo.zip",'0f41793cae7cfe59e945eca0320905fc58b706fe3eb070661cfd8a0966ec65fb')
+            'install.sh' = @("$zip/install.sh",'ac48154834b6539838b97ec827fba240a80745d30f4306acebbe8794834ba6a7')
+          }
+          foreach ($file in $assets.Keys) {
+            curl.exe -qfsSL --max-time 30 $assets[$file][0] -o $file
+            if ($LASTEXITCODE -ne 0 -or (Get-FileHash $file -Algorithm SHA256).Hash -ne $assets[$file][1]) { throw "Bad download: $file" }
+          }
+          foreach ($file in @('wsl_services.sh','wsl_demo.sh','ssh_probe.py','wsl_run_zip.sh')) {
+            curl.exe -qfsSL --max-time 30 "$qa/$file" -o $file
+            if ($LASTEXITCODE -ne 0) { throw "Couldn't fetch $file" }
+          }
+          $drive = $path.Substring(0,1).ToLower()
+          $guestPath = "/mnt/$drive" + $path.Substring(2).Replace('\','/')
+          & wsl.exe -d checks-$env:GITHUB_RUN_ID -u root -e /usr/bin/sha256sum "$guestPath/package.deb"
+          if ($LASTEXITCODE -ne 0) { throw "Guest cannot access its isolated staged archive" }
+          "GUEST_INPUT=$guestPath" >> $env:GITHUB_ENV
+      - name: Install dependencies into Debian with services disabled
+        id: deps
+        timeout-minutes: 7
+        shell: pwsh
+        run: |
+          & wsl.exe -d checks-$env:GITHUB_RUN_ID -u root -e /bin/bash "$env:GUEST_INPUT/wsl_services.sh" deps "$env:GUEST_INPUT"
+          exit $LASTEXITCODE
+      - name: Run published FTP reload and data checks
+        if: always() && steps.inputs.outcome == 'success'
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          & wsl.exe -d checks-$env:GITHUB_RUN_ID -u root -e /bin/bash "$env:GUEST_INPUT/wsl_services.sh" ftp "$env:GUEST_INPUT"
+          exit $LASTEXITCODE
+      - name: Run the ZIP HTTP HTTPS and SSH checks in the same Debian guest
+        if: always() && steps.inputs.outcome == 'success'
+        timeout-minutes: 4
+        shell: pwsh
+        run: |
+          & wsl.exe -d checks-$env:GITHUB_RUN_ID -u root -e /bin/bash "$env:GUEST_INPUT/wsl_run_zip.sh" "$env:GUEST_INPUT"
+          exit $LASTEXITCODE
       - name: Remove this run's own guest
         if: always() && steps.registration.outcome == 'success'
         timeout-minutes: 1
