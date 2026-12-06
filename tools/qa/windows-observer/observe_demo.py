@@ -101,7 +101,11 @@ async def nginx_tls(nginx, work, backend_port, trust):
         f"proxy_pass {HOST}:{backend_port}; }} }}\n"
     )
     (work / "nginx.conf").write_text(conf, encoding="ascii")
-    args = [str(nginx), "-p", work.as_posix() + "/", "-c", "nginx.conf"]
+    # Windows Nginx uses its working directory as a prefix. Use the runner's
+    # canonical path, since its default TEMP can be an 8.3 alias.
+    args = [str(nginx), "-c", "nginx.conf"]
+    validation = subprocess.run([*args, "-t"], cwd=work, capture_output=True, text=True, timeout=10)
+    require(validation.returncode == 0, f"Nginx stream config failed: {validation.stderr[-850:]}")
     log_path = work / "nginx-stdout.log"
     with log_path.open("wb") as log:
         process = subprocess.Popen(args, cwd=work, stdout=log, stderr=log)
@@ -127,8 +131,8 @@ async def nginx_tls(nginx, work, backend_port, trust):
             yield PORTS["https"]
         finally:
             if process.poll() is None:
-                subprocess.run([*args, "-s", "quit"], cwd=work, capture_output=True, check=False, timeout=8)
                 try:
+                    subprocess.run([*args, "-s", "quit"], cwd=work, capture_output=True, check=False, timeout=8)
                     process.wait(timeout=8)
                 except subprocess.TimeoutExpired:
                     subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
@@ -204,7 +208,7 @@ def main():
         web = importlib.import_module("reference_app")
         proxy = importlib.import_module("adapter")
         ssh_api = importlib.import_module("ssh_service")
-        with tempfile.TemporaryDirectory(prefix="demo-inventory-") as scratch:
+        with tempfile.TemporaryDirectory(prefix="demo-inventory-", dir=os.environ["RUNNER_TEMP"]) as scratch:
             with serve(web.ReferenceServer(port=0, presentation="basehttp")) as backend:
                 adapter = proxy.AdapterServer(listen_port=PORTS["http"], backend_port=backend,
                                               lua=demo / "liblua" / "lua.exe", mode="dionaea-sip")
