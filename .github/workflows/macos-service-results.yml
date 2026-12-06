@@ -1,0 +1,80 @@
+name: Inventory the three existing loopback services on Apple Silicon
+on:
+  push:
+    branches: [verify/macos-service-results-20261206]
+permissions:
+  contents: read
+jobs:
+  apple:
+    name: Ordinary Nmap against the authenticated demo, TLS and ProFTPD
+    runs-on: macos-26
+    timeout-minutes: 24
+    env:
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_SYSTEM: /dev/null
+      GIT_CONFIG_GLOBAL: /dev/null
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.hooksPath
+      GIT_CONFIG_VALUE_0: /dev/null
+      GIT_CONFIG_KEY_1: core.fsmonitor
+      GIT_CONFIG_VALUE_1: 'false'
+      GIT_ALLOW_PROTOCOL: https
+      GIT_SSH_COMMAND: /usr/bin/false
+      GIT_TERMINAL_PROMPT: '0'
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+    steps:
+      - name: Provide Python for the existing released demo
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - name: Load the existing loopback fixtures and stock inventory tools
+        run: |
+          set -eu -o pipefail
+          test "$(uname -m)" = arm64
+          if ! command -v nmap >/dev/null; then brew install nmap; fi
+          if ! command -v haproxy >/dev/null; then brew install haproxy || true; fi
+          nmap --version | head -1
+          nmap --version | head -1 | grep -F 'version 7.993 '
+          db="$(brew --prefix nmap)/share/nmap/nmap-service-probes"
+          if test -f "$db"; then
+            printf '::notice title=Stock Nmap probes::Nmap 7.993; SHA256 %s\n' "$(shasum -a 256 "$db" | cut -d' ' -f1)"
+          fi
+          cd "$RUNNER_TEMP"
+          base=https://raw.githubusercontent.com/thinksyncs/nmap
+          curl -qfsSL --proto '=https' --proto-redir '=https' "$base/609f000ad83dcb94b7bb6a5c626fee28225341e4/tools/qa/verify-macos-readme.sh" -o demo.sh
+          curl -qfsSL --proto '=https' --proto-redir '=https' "$base/4a80079af915352f6395dccc68531ef0269f2c23/tools/qa/macos-ftp.sh" -o ftp.sh
+          curl -qfsSL --proto '=https' --proto-redir '=https' "$base/$GITHUB_SHA/tools/qa/macos-service-results.sh" -o observer.sh
+          # Add an observation before each verified fixture is torn down.
+          awk '/^step=completed$/{print "bash \"$RUNNER_TEMP/observer.sh\" demo"; n++} {print} END {if(n!=1)exit 1}' demo.sh > demo-observed.sh
+          awk '/^ cleanup; daemon=$/{print " bash \"$RUNNER_TEMP/observer.sh\" ftp \"$phase\""; n++} {print} END {if(n!=1)exit 1}' ftp.sh > ftp-observed.sh
+      - name: Measure SSH and the TLS TCP frontend during the existing HTTP and SSH tests
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP"
+          if /bin/bash demo-observed.sh "$RUNNER_TEMP/demo.json" > application.log 2>&1; then
+            cat application.log
+          else
+            tail -20 application.log | while IFS= read -r line; do printf '::error title=Application fixture::%s\n' "$line"; done
+            exit 1
+          fi
+      - name: Measure the ProFTPD greetings following authenticated transfers
+        if: ${{ !cancelled() }}
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP"
+          if /bin/bash ftp-observed.sh > transfers.log 2>&1; then
+            cat transfers.log
+          else
+            tail -20 transfers.log | while IFS= read -r line; do printf '::error title=FTP fixture::%s\n' "$line"; done
+            exit 1
+          fi
+      - name: Save native service results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ordinary-service-results-apple-silicon
+          path: |
+            ${{ runner.temp }}/macinventory-*.xml
+            ${{ runner.temp }}/demo.json
+          retention-days: 30
