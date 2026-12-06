@@ -1,0 +1,40 @@
+name: Read the Windows package build diagnostic
+
+on:
+  push:
+    branches: ['verify/windows-native-results']
+    paths: ['.github/workflows/read-windows-build-diagnostic.yml']
+
+permissions:
+  actions: read
+
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Read the build error from the completed run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAILED_BUILD_JOB: '146142171411'
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$FAILED_BUILD_JOB/logs" > "$RUNNER_TEMP/build.log"
+          python3 -I -B - <<'PY'
+          from io import BytesIO
+          import os
+          from pathlib import Path
+          import re
+          from zipfile import ZipFile, is_zipfile
+
+          path = Path(os.environ["RUNNER_TEMP"]) / "build.log"
+          data = path.read_bytes()
+          if is_zipfile(BytesIO(data)):
+              with ZipFile(BytesIO(data)) as archive:
+                  data = b"\n".join(archive.read(name) for name in archive.namelist() if name.endswith(".txt"))
+          raw = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", data.decode(errors="replace"))
+          lines = [line.strip() for line in raw.splitlines()
+                   if re.search(r"Traceback|\b(?:RuntimeError|ValueError|FileNotFoundError|OSError):|^.*(?:cygcheck|Could not locate)", line)]
+          assert lines, "No matching diagnostic in the official job log"
+          for line in lines[-12:]:
+              print("::notice title=Windows build log::" + line[-900:].replace("%", "%25"))
+          PY
