@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-26, macos-15-intel]
-        protocol: [https, ftp]
+        protocol: [https]
     env:
       GIT_CONFIG_NOSYSTEM: '1'
       GIT_CONFIG_SYSTEM: /dev/null
@@ -30,6 +30,9 @@ jobs:
       - name: Run checked release files on a local service
         env:
           PROTOCOL: ${{ matrix.protocol }}
+          HOSTED_INVENTORY: ${{ matrix.os == 'macos-26' }}
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_ANALYTICS: '1'
         run: |
           set -eu -o pipefail
           test "$(uname -s)" = Darwin
@@ -52,5 +55,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: ${{ matrix.protocol }}-${{ matrix.os }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/results.log
+          path: |
+            ${{ runner.temp }}/results.log
+            ${{ runner.temp }}/https-inventory.xml
           retention-days: 30

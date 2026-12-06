@@ -56,6 +56,9 @@ PidFile "$work/apache.pid"
 ErrorLog "$work/apache.log"
 Listen 127.0.0.1:18443
 LoadModule mpm_prefork_module /usr/libexec/apache2/mod_mpm_prefork.so
+LoadModule unixd_module /usr/libexec/apache2/mod_unixd.so
+User $(id -un)
+Group $(id -gn)
 LoadModule authz_core_module /usr/libexec/apache2/mod_authz_core.so
 LoadModule ssl_module /usr/libexec/apache2/mod_ssl.so
 LoadModule proxy_module /usr/libexec/apache2/mod_proxy.so
@@ -90,3 +93,23 @@ client -fsS --cookie-jar session.cookie -H 'Content-Type: application/json' --da
 client -fsS --cookie session.cookie --data-binary @request.bin "$base/echo" -o response.bin
 cmp request.bin response.bin
 printf '::notice title=Verified HTTPS::macOS %s %s; temporary %s; HTTP and validated HTTPS GET /health 200, identical BaseHTTP application body; wrong DNS name curl 60; authenticated POST echoed 4096 bytes exactly.\n' "$(sw_vers -productVersion)" "$(uname -m)" "$(/usr/sbin/httpd -v | head -1)"
+if test "${HOSTED_INVENTORY:-false}" = true; then
+  if ! command -v nmap >/dev/null; then
+    if ! brew install nmap > "$work/nmap-install.log" 2>&1; then
+      printf '::notice title=Service classification::Stock Nmap is unavailable on this hosted runner.\n'
+      exit 0
+    fi
+  fi
+  nmap --unprivileged -n -Pn -sT -sV -p 18080,18443 --host-timeout 120s -oX "$work/inventory.xml" 127.0.0.1 > "$work/inventory.txt"
+  cp "$work/inventory.xml" "$RUNNER_TEMP/https-inventory.xml"
+  for port in 18080 18443; do
+    xml_port="//port[@portid='$port']"
+    observed=
+    for attr in name tunnel product version conf; do
+      value=$(xmllint --xpath "string($xml_port/service/@$attr)" "$work/inventory.xml")
+      observed="$observed $attr=${value:-absent}"
+    done
+    state=$(xmllint --xpath "string($xml_port/state/@state)" "$work/inventory.xml")
+    printf '::notice title=Service classification::stock %s, %s/tcp state=%s;%s\n' "$(nmap --version | head -1)" "$port" "${state:-absent}" "$observed"
+  done
+fi
