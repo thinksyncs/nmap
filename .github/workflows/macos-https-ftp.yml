@@ -1,0 +1,48 @@
+name: macOS HTTPS and FTP application verification
+on:
+  push:
+    branches: [verify/macos-https-ftp-20261206]
+permissions:
+  contents: read
+jobs:
+  native:
+    name: ${{ matrix.protocol }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15-intel]
+        protocol: [https, ftp]
+    env:
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_SYSTEM: /dev/null
+      GIT_CONFIG_GLOBAL: /dev/null
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.hooksPath
+      GIT_CONFIG_VALUE_0: /dev/null
+      GIT_CONFIG_KEY_1: core.fsmonitor
+      GIT_CONFIG_VALUE_1: 'false'
+      GIT_ALLOW_PROTOCOL: https
+      GIT_SSH_COMMAND: /usr/bin/false
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - name: Run checked release files on a local service
+        env:
+          PROTOCOL: ${{ matrix.protocol }}
+        run: |
+          set -eu -o pipefail
+          test "$(uname -s)" = Darwin
+          sw_vers
+          printf 'architecture=%s\n' "$(uname -m)"
+          curl -qfsSL --proto '=https' --proto-redir '=https' --retry 2 \
+            "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/tools/qa/macos-$PROTOCOL.sh" \
+            -o "$RUNNER_TEMP/test.sh"
+          /bin/bash "$RUNNER_TEMP/test.sh" 2>&1 | tee "$RUNNER_TEMP/results.log"
+      - name: Preserve observations
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ matrix.protocol }}-${{ matrix.os }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/results.log
+          retention-days: 30
