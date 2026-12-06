@@ -1,6 +1,7 @@
 """Record the stock Windows service inventory of this local test fixture."""
 import argparse
 import asyncio
+from contextlib import asynccontextmanager
 import hashlib
 import importlib
 import json
@@ -87,17 +88,67 @@ async def app_check(ports, tls, host, client, expected_banner, write):
             "sftp_bytes": len(PAYLOAD), "sftp_sha256": hashlib.sha256(PAYLOAD).hexdigest()}
 
 
-async def inventory(adapter, ssh_api, work, out, exe, data, result):
+@asynccontextmanager
+async def nginx_tls(nginx, work, backend_port, trust):
+    (work / "logs").mkdir()
+    conf = (
+        "daemon off;\nworker_processes 1;\npid logs/nginx.pid;\n"
+        "error_log logs/error.log notice;\n"
+        "events { worker_connections 128; }\n"
+        f"stream {{ server {{ listen {HOST}:{PORTS['https']} ssl;\n"
+        "ssl_certificate leaf.pem;\nssl_certificate_key leaf-key.pem;\n"
+        "ssl_protocols TLSv1.2 TLSv1.3;\n"
+        f"proxy_pass {HOST}:{backend_port}; }} }}\n"
+    )
+    (work / "nginx.conf").write_text(conf, encoding="ascii")
+    args = [str(nginx), "-p", work.as_posix() + "/", "-c", "nginx.conf"]
+    log_path = work / "nginx-stdout.log"
+    with log_path.open("wb") as log:
+        process = subprocess.Popen(args, cwd=work, stdout=log, stderr=log)
+        try:
+            deadline = asyncio.get_running_loop().time() + 10
+            while process.poll() is None and asyncio.get_running_loop().time() < deadline:
+                try:
+                    _, writer = await asyncio.wait_for(
+                        asyncio.open_connection(HOST, PORTS["https"], ssl=trust, server_hostname=HOST), 2
+                    )
+                except (OSError, TimeoutError):
+                    await asyncio.sleep(0.2)
+                else:
+                    writer.close()
+                    await writer.wait_closed()
+                    break
+            else:
+                detail = log_path.read_text(encoding="utf-8", errors="replace")
+                nginx_log = work / "logs" / "error.log"
+                if nginx_log.is_file():
+                    detail += nginx_log.read_text(encoding="utf-8", errors="replace")
+                raise RuntimeError(f"Nginx TLS listener did not start: {detail[-1000:]}")
+            yield PORTS["https"]
+        finally:
+            if process.poll() is None:
+                subprocess.run([*args, "-s", "quit"], cwd=work, capture_output=True, check=False, timeout=8)
+                try:
+                    process.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                                   capture_output=True, check=False, timeout=8)
+                    process.wait(timeout=8)
+
+
+async def inventory(adapter, ssh_api, work, out, exe, data, result, nginx):
     context, client_context = create_tls_contexts(work)
     directory = work / "files"
     directory.mkdir()
     host, client = (asyncssh.generate_private_key("ssh-ed25519") for _ in range(2))
-    async with await asyncio.start_server(
+    https_listener = nginx_tls(nginx, work, adapter.server_address[1], client_context) if nginx else await asyncio.start_server(
         lambda r, w: relay(r, w, adapter.server_address[1]),
         HOST, PORTS["https"], ssl=context, ssl_handshake_timeout=4,
-    ) as https:
+    )
+    async with https_listener as https:
         async with await ssh_api.start_service(PORTS["ssh"], host, client.convert_to_public(), directory, "normal") as ssh:
-            ports = {"http": adapter.server_address[1], "https": https.sockets[0].getsockname()[1], "ssh": ssh.get_port()}
+            https_port = https if nginx else https.sockets[0].getsockname()[1]
+            ports = {"http": adapter.server_address[1], "https": https_port, "ssh": ssh.get_port()}
             result["ports"] = ports
             result["tls_sha256"] = hashlib.sha256(
                 ssl.PEM_cert_to_DER_cert((work / "leaf.pem").read_text(encoding="ascii"))
@@ -127,6 +178,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--demo", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--nginx", type=Path)
     args = parser.parse_args()
     result = {"passed": False, "nmap": NMAP_VERSION, "phases": {}}
     args.output.mkdir()
@@ -139,6 +191,14 @@ def main():
         result["nmap_sha256"] = sha256(exe)
         result["probe_sha256"] = sha256(data / "nmap-service-probes")
         require(result["probe_sha256"] == PROBE_SHA256, "Stock service-probe file changed")
+        nginx = None
+        if args.nginx:
+            nginx = args.nginx.resolve(strict=True)
+            build = subprocess.run([str(nginx), "-V"], capture_output=True, text=True, check=True, timeout=10)
+            build_info = build.stdout + build.stderr
+            require("--with-stream_ssl_module" in build_info, "Nginx does not provide stream TLS")
+            result["tls_terminator"] = build_info.splitlines()[0]
+            notice("TLS terminator", {"version": result["tls_terminator"], "sha256": sha256(nginx)})
         demo = args.demo.resolve(strict=True)
         sys.path.insert(0, str(demo / "camouflage"))
         web = importlib.import_module("reference_app")
@@ -149,7 +209,7 @@ def main():
                 adapter = proxy.AdapterServer(listen_port=PORTS["http"], backend_port=backend,
                                               lua=demo / "liblua" / "lua.exe", mode="dionaea-sip")
                 with serve(adapter):
-                    asyncio.run(inventory(adapter, ssh_api, Path(scratch), out, exe, data, result))
+                    asyncio.run(inventory(adapter, ssh_api, Path(scratch), out, exe, data, result, nginx))
         result["passed"] = True
     except Exception as exc:
         result["error"] = f"{type(exc).__name__}: {exc}"

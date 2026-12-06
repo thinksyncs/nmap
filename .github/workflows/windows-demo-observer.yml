@@ -39,13 +39,24 @@ jobs:
           }
           & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File (Join-Path $bundle 'install.ps1') -WithSsh -InstallDirectory "$env:RUNNER_TEMP/verified-demo"
           exit $LASTEXITCODE
+      - name: Verify and unpack the official Windows Nginx distribution
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'nginx.zip'
+          $expected = 'f1ce5ab677b51bff3f40be1a696b7aa8c959897d8148ed824faee8f0a3a3a22a'
+          curl.exe -qfsSL --retry 2 --max-time 60 'https://github.com/nginx/nginx/releases/download/release-1.31.10/nginx-1.31.10.zip' -o $zip
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash -ne $expected) {
+            throw 'Could not verify the official Nginx ZIP.'
+          }
+          Expand-Archive -LiteralPath $zip -DestinationPath $env:RUNNER_TEMP
       - name: Observe the local demo before, during and after presentation changes
         shell: pwsh
         run: |
           . ./tools/qa/windows-observer/observer.ps1
           if (!$env:TEST_NMAP) { throw "Windows Nmap is unavailable: $env:TEST_NMAP_REASON" }
           $demo = Join-Path $env:RUNNER_TEMP 'verified-demo'
-          & "$demo/.ssh-venv/Scripts/python.exe" -I -B ./tools/qa/windows-observer/observe_demo.py --demo $demo --output "$env:RUNNER_TEMP/windows-inventory"
+          $nginx = Join-Path $env:RUNNER_TEMP 'nginx-1.31.10/nginx.exe'
+          & "$demo/.ssh-venv/Scripts/python.exe" -I -B ./tools/qa/windows-observer/observe_demo.py --demo $demo --nginx $nginx --output "$env:RUNNER_TEMP/windows-inventory"
           exit $LASTEXITCODE
       - name: Preserve stock Nmap XML and the application checks
         if: always()
