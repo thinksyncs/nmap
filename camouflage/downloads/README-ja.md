@@ -1,61 +1,67 @@
 # Linux・macOS 用の HTTP / SSH デモ
 
+自分の PC の `127.0.0.1` で、ハニーポットの特徴を再現しながら、HTTP アプリや SSH のログインが動く様子を試せます。すでに運用している Debian の OpenSSH に導入する場合は、対応バージョンとクライアントの登録手順を確認してください。[既存の OpenSSH 向けガイド](../native/managed-openssh/README-ja.md)
+
 ## インストール
 
-新しいディレクトリに、実行するユーザーの権限でインストールします。HTTP には
-Python 3.9 以降、SSH も使う場合は Python 3.10 以降と venv が必要です。
-Linux では Bash、make、GCC、標準 C ヘッダー、unzip を用意してください。macOS では
-Xcode Command Line Tools を使用します。Debian / Ubuntu の依存パッケージの例です。
+HTTP には Python 3.9 以降、SSH も試すには Python 3.10 以降と `venv` が必要です。macOS では Xcode Command Line Tools を使います。Linux では Bash、make、GCC、標準 C ヘッダー、unzip、curl を使います。Debian / Ubuntu では次のコマンドで準備できます。
 
 ```sh
 sudo apt install build-essential unzip curl python3 python3-venv
 ```
 
-次の 2 ファイルを同じフォルダにダウンロードし、そのフォルダで実行します。
-[install.sh](https://raw.githubusercontent.com/thinksyncs/nmap/codex/cloud-netbus-dev/camouflage/downloads/install.sh) · [basehttp-demo.zip](https://raw.githubusercontent.com/thinksyncs/nmap/codex/cloud-netbus-dev/camouflage/downloads/basehttp-demo.zip)
-SSH を追加すると、インストーラが専用の仮想環境に Python パッケージをダウンロードします。
+一般ユーザーで次を実行すると、`~/honeypot-demo` にインストールされます。未使用のディレクトリを選び、別の場所に入れる場合は以降のコマンドもそのパスに読み替えてください。インストーラーは同じフォルダーの ZIP を照合し、Lua をビルドします。[install.sh](https://raw.githubusercontent.com/thinksyncs/nmap/master/camouflage/downloads/install.sh) · [basehttp-demo.zip](https://raw.githubusercontent.com/thinksyncs/nmap/master/camouflage/downloads/basehttp-demo.zip)
 
 ```sh
-bash ./install.sh --with-ssh "$HOME/honeypot-demo"
-cd "$HOME/honeypot-demo"
+release=https://raw.githubusercontent.com/thinksyncs/nmap/master/camouflage/downloads
+mkdir -p "$HOME/Downloads/honeypot-demo" &&
+  cd "$HOME/Downloads/honeypot-demo" &&
+  curl -fLO "$release/install.sh" &&
+  curl -fLO "$release/basehttp-demo.zip" &&
+  bash ./install.sh --with-ssh "$HOME/honeypot-demo"
 ```
 
-HTTP だけを使う場合は `--with-ssh` を省略してください。ZIP が手元にあれば
-HTTP のインストールはオフラインでも実行できます。
+`--with-ssh` はデモ専用の仮想環境に AsyncSSH をダウンロードします。HTTP だけを試す場合はこのオプションを外してください。2ファイルが手元にあれば、HTTP 版のインストールはオフラインで実行できます。
 
 ## HTTP を確認する
 
-1 つ目のターミナルでアプリを起動します。
+**ターミナル1**で HTTP アプリを起動します。
 
 ```sh
-cd ~/honeypot-demo
-python3 camouflage/reference_app.py --port 18081 --presentation basehttp
+cd "$HOME/honeypot-demo" &&
+  python3 camouflage/reference_app.py --port 18081 --presentation basehttp
 ```
 
-2 つ目のターミナルでアダプターを起動します。
+**ターミナル2**で、アプリの手前にアダプターを起動します。
 
 ```sh
-cd ~/honeypot-demo
-python3 camouflage/adapter.py --listen-port 18080 --backend-port 18081 --mode dionaea-sip --lua "$PWD/liblua/lua"
+cd "$HOME/honeypot-demo" &&
+  python3 camouflage/adapter.py --listen-port 18080 --backend-port 18081 \
+    --mode dionaea-sip --lua "$PWD/liblua/lua"
 ```
 
-3 つ目のターミナルで応答を確認します。
+**ターミナル3**からアダプター経由でアクセスします。`200 OK`、ヘッダー `Server: BaseHTTP`、本文 `ok` が返れば、通常のリクエストがアプリに届いています。終了するときはターミナル1と2で Ctrl+C を押します。[HTTP の検出結果と比較手順](../README.md)
 
 ```sh
 curl --noproxy '*' -i http://127.0.0.1:18080/health
 ```
 
-成功すると `200 OK`、`Server: BaseHTTP`、本文 `ok` が返ります。
-停止は各サーバーのターミナルで Ctrl+C を押します。
-
 ## SSH を確認する
 
-インストール先 `~/honeypot-demo` から始めます。
-次のコマンドを一度実行して、このデモのホスト鍵・クライアント鍵と転送用の作業ディレクトリを作ります。
-既存の個人鍵を読み込む必要はありません。
+`--with-ssh` を選んだら、まず SSH のコマンド処理と SFTP のファイル操作を確認できます。最後に `OK` と表示されます。
 
 ```sh
-.ssh-venv/bin/python -B - <<'PY'
+cd "$HOME/honeypot-demo" &&
+  .ssh-venv/bin/python -B -m unittest camouflage.tests.test_ssh_service
+```
+
+<details>
+<summary>SSH サービスを起動し、専用鍵でログインする手順</summary>
+
+次のコマンドを**初回だけ**実行します。ホスト鍵、ログイン用の鍵、SFTP 用のディレクトリをすべてデモ内の `ssh-demo/` に作ります。
+
+```sh
+cd "$HOME/honeypot-demo" && .ssh-venv/bin/python -B - <<'PY'
 import os
 from pathlib import Path
 import asyncssh
@@ -71,27 +77,26 @@ for name in ("host", "client"):
 PY
 ```
 
-SSH サービスを起動します。待ち受けは 127.0.0.1 に限定されます。
+同じターミナルで SSH サービスを起動します。`active` では接続時に `SSHTroll` と名乗ります。
 
 ```sh
-.ssh-venv/bin/python -B camouflage/ssh_service.py --port 2222 --mode active --host-key ssh-demo/host --authorized-key ssh-demo/client.pub --directory ssh-demo/files
+.ssh-venv/bin/python -B camouflage/ssh_service.py --port 2222 --mode active \
+  --host-key ssh-demo/host --authorized-key ssh-demo/client.pub --directory ssh-demo/files
 ```
 
-別のターミナルで次を実行します。専用のホスト公開鍵を照合し、ユーザー demo で認証して
-組み込みコマンド status を実行します。成功すると ready が表示されます。
+別のターミナルで接続します。デモのホスト公開鍵を照合し、専用鍵でユーザー `demo` としてログインします。`status` の応答が `ready` なら成功です。
 
 ```sh
-cd ~/honeypot-demo
-.ssh-venv/bin/python -B - <<'PY'
+cd "$HOME/honeypot-demo" && .ssh-venv/bin/python -B - <<'PY'
 import asyncio
 import asyncssh
 
 async def check():
     host = asyncssh.read_public_key("ssh-demo/host.pub")
-    client = asyncssh.read_private_key("ssh-demo/client")
+    key = asyncssh.read_private_key("ssh-demo/client")
     async with asyncssh.connect(
         "127.0.0.1", port=2222, username="demo", config=None,
-        known_hosts=([host], [], []), client_keys=[client], client_certs=[],
+        known_hosts=([host], [], []), client_keys=[key], client_certs=[],
         agent_path=None, x509_trusted_certs=None, x509_trusted_cert_paths=[],
         gss_auth=False, gss_kex=False, preferred_auth="publickey",
     ) as connection:
@@ -102,14 +107,8 @@ asyncio.run(check())
 PY
 ```
 
-SSH セッションには status と exit、SFTP には sample.bin の転送機能があります。
-停止はサービス側で Ctrl+C を押します。同じ鍵とポートで --mode normal に変更して再起動すると、
-偽装を無効にした状態と比較できます。
+サービス側で Ctrl+C を押すと停止します。同じ鍵とポートで `--mode normal` に変えて起動すると、通常の識別名に戻ります。対話セッションは `status` と `exit`、SFTP は `sample.bin` 1ファイルの読み書きに対応しています。[SSH の検出結果と転送テスト](../SSH.md)
 
-同梱の回帰テストは、インストール先で次を実行します。
+</details>
 
-```sh
-.ssh-venv/bin/python -B -m unittest camouflage.tests.test_ssh_service
-```
-
-参照実装のライセンスは `camouflage/LICENSE`、Lua は `liblua/lua.h` の末尾にあります。
+ライセンスは `camouflage/LICENSE` と `liblua/lua.h` の末尾にあります。
