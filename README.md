@@ -1,147 +1,47 @@
-# Honeypot camouflage for HTTP and SSH services
+# Honeypot camouflage for HTTP, SSH and FTP
 
-> **Managed OpenSSH 1.0.0 for Debian 13 amd64.** The optional client and server packages give a dedicated OpenSSH listener the SSHTroll identity while it serves SSH and SFTP. Enroll the clients first so they request OpenSSH's additional-session restriction. [Install and roll back (English)](camouflage/native/managed-openssh/README.md) · [導入と復元（日本語）](camouflage/native/managed-openssh/README-ja.md) · [Debian packages, checksums and measurements](https://github.com/thinksyncs/nmap/releases/tag/managed-openssh-v1.0.0)
+These packages let a working service look like a honeypot to a network scanner. The application still handles real requests. For SSH, that includes key authentication, shell access and SFTP.
 
-The HTTP demo puts an adapter in front of a working HTTP application. Clients can
-still sign in, read and write data, and use ordinary HTTP OPTIONS. With the
-adapter active, an independent Nmap scan can identify the service as a honeypot.
-The experiment measures that label on loopback. Attacker deterrence is untested.
+| What do you want to do? | Start here |
+| --- | --- |
+| Use a real OpenSSH server with clients you manage on Debian 13 amd64 | [Managed OpenSSH 1.0.0 downloads](https://github.com/thinksyncs/nmap/releases/tag/managed-openssh-v1.0.0) · [Setup](camouflage/native/managed-openssh/README.md) · [日本語の導入・復元手順](camouflage/native/managed-openssh/README-ja.md) |
+| Configure an HTTP proxy, an SSH profile or an FTP service on Debian 13 amd64 | [Native package 1.6.0](https://raw.githubusercontent.com/thinksyncs/nmap/ec950189098c1d0a80d59f267a31c94169a9edf9/camouflage/downloads/service-camouflage_1.6.0_amd64.deb) · [English overview](https://github.com/thinksyncs/nmap/blob/feat/native-service-package/README.md) · [日本語の設定手順](https://github.com/thinksyncs/nmap/blob/feat/native-service-package/camouflage/native/README.md) |
+| Try camouflage locally on Linux or macOS | [HTTP and SSH demo](#try-the-local-demo) · [日本語のデモ手順](camouflage/downloads/README-ja.md) |
 
-The SSH demo runs a key-authenticated service. In active mode, Nmap identifies
-it as `SSHTroll ssh honeypot` while clients can still run `status` and transfer
-a file over SFTP. [Run the SSH demo and reproduce the four scans](camouflage/SSH.md).
+## Managed OpenSSH
 
-For endpoints serving stock OpenSSH clients, the two comment-only profiles keep the actual OpenSSH
-identification and append `SSHTroll` or `sshesame` when the comment fits
-within the 255-byte SSH identification line. This preserves
-the stock client's `no-more-sessions@openssh.com` protection, including for
-nonmultiplexed `ssh -N` connections. In the Debian tests, stock Nmap reported
-OpenSSH with either profile enabled. This misses the project's SSH honeypot
-false-positive goal. CI records the compatibility results and withholds the
-camouflage candidate unless a working profile actually receives both the
-pre-login Nmap honeypot verdict and the post-login SSHamble verdict in the
-same active configuration. If an endpoint serving stock clients
-uses a worker that advertises just `SSH-2.0-SSHTroll` or
-`SSH-2.0-sshesame`, replace it with the matching fixed build or select Debian's
-stock `sshd-session`. Reconnect to apply the protection to an existing client
-connection. [Debian compatibility CI and build artifacts](https://github.com/thinksyncs/nmap/actions/workflows/debian-openssh.yml)
+Use the managed client on every device or job that connects to the dedicated listener. Install and test `ssh-managed` **before** enabling the server profile. Stock clients can omit the request that prevents additional sessions when the server identifies itself as `SSHTroll`. Version 1.0.0 requires Debian's `openssh-client` or `openssh-server` package at `1:10.0p1-7+deb13u4`.
+
+In the release test, Nmap identified the active server as `SSHTroll ssh honeypot` and identified it as `OpenSSH` after rollback. SSH, SFTP and the additional-session protection worked with the enrolled client in all five configurations. [Measurements](https://raw.githubusercontent.com/thinksyncs/nmap/managed-openssh-v1.0.0/camouflage/downloads/managed-openssh-1.0.0/managed-openssh-evidence-1.0.0.zip)
+
+## Try the local demo
+
+<a id="install-on-linux"></a>
+<a id="try-the-http-demo-on-mac"></a>
+
+The demo runs on your own machine. You need Python 3.9+ for HTTP, or Python 3.10+ with `venv` to include SSH. On Debian or Ubuntu, install `build-essential`, `unzip`, `curl` and `python3-venv`. On macOS, install the Xcode Command Line Tools.
+
+1. Download [install.sh](https://raw.githubusercontent.com/thinksyncs/nmap/master/camouflage/downloads/install.sh) and [basehttp-demo.zip](https://raw.githubusercontent.com/thinksyncs/nmap/master/camouflage/downloads/basehttp-demo.zip) into the **same folder**.
+2. Open a terminal in that folder. Run `bash ./install.sh "$HOME/honeypot-demo"` with a new destination. To include SSH, use `bash ./install.sh --with-ssh "$HOME/honeypot-demo"`.
+3. Start the application and adapter in separate terminals using the commands printed by the installer. For the SSH example, follow the key setup and login steps. [SSH demo](camouflage/SSH.md#start-the-service-yourself)
+
+<a id="http-scan-results"></a>
+
+With the bundled BaseHTTP app, Nmap reported `Dionaea Honeypot httpd` only while camouflage was active. The full-version BaseHTTP banner still identifies the app. [HTTP comparison](camouflage/README.md#reproduce-the-comparison)
 
 ## Watch the demo
 
-The English walkthrough follows a request through the adapter, shows how to
-start the packaged Mac demo, and compares the detector results (1 min 9 sec).
-
 <details>
-<summary>Play the captioned walkthrough here (silent)</summary>
+<summary>Play the captioned HTTP walkthrough in this README (English, 1 min 9 sec)</summary>
 
-![Animated English walkthrough of installation, HTTP forwarding and detector results](camouflage/media/basehttp-walkthrough.gif)
+![English walkthrough of Mac installation, HTTP forwarding and the Nmap result](camouflage/media/basehttp-walkthrough.gif)
 
 </details>
 
-[Download the MP4 with English narration](https://github.com/thinksyncs/nmap/raw/0cb329f437f17e66bec60430e5763ab27c088446/camouflage/media/basehttp-walkthrough.mp4)
+[MP4 with English narration](https://github.com/thinksyncs/nmap/raw/0cb329f437f17e66bec60430e5763ab27c088446/camouflage/media/basehttp-walkthrough.mp4)
 
-## Install on Linux
+## Development
 
-The bundle includes the HTTP adapter, Lua source, and an optional SSH/SFTP
-service. Use Python 3.9+ for HTTP, or Python 3.10+ with `venv` for SSH.
-On Debian or Ubuntu, install the build tools and utilities once:
+[HTTP reference implementation](camouflage/README.md) · [Project roadmap](docs/honeypot-camouflage-roadmap.md) · [Development instructions](AGENTS.md)
 
-```sh
-sudo apt install build-essential unzip curl python3 python3-venv
-```
-
-Run the following in a download directory as your regular user. Pick a new
-installation directory. The installer checks the ZIP checksum and builds Lua.
-
-```sh
-release=https://raw.githubusercontent.com/thinksyncs/nmap/codex/cloud-netbus-dev/camouflage/downloads
-curl -fLO "$release/install.sh" && curl -fLO "$release/basehttp-demo.zip" &&
-  bash ./install.sh --with-ssh "$HOME/honeypot-demo"
-```
-
-Omit `--with-ssh` for an offline HTTP install after downloading both files.
-The installer prints the HTTP startup commands. For SSH, follow the key
-generation, startup and login example in the installed `README-ja.md`.
-[ダウンロードと日本語の起動手順](camouflage/downloads/README-ja.md) · [SSH guide](camouflage/SSH.md).
-
-## Try the HTTP demo on Mac
-
-You need Python 3.9 or later and Xcode Command Line Tools.
-Download both **install.sh** and **basehttp-demo.zip** from the
-[Mac demo folder](camouflage/macos/) to Downloads. Keep the ZIP intact.
-
-```sh
-cd ~/Downloads && bash ./install.sh
-```
-
-The installer checks the ZIP, builds Lua locally, and prints two commands.
-Run **Terminal 1** to start the application, then **Terminal 2** in another
-terminal to start the adapter. In a third terminal, check the application:
-
-```sh
-curl --noproxy '*' -i http://127.0.0.1:8081/health
-```
-
-Expect `200 OK`, `Server: BaseHTTP`, and a body of `ok`. Press Ctrl+C in the
-two server terminals to stop the demo.
-
-## HTTP scan results
-
-With the packaged BaseHTTP app and its product-only banner, the detector
-reported `Dionaea Honeypot httpd` only when camouflage was active. Direct,
-pass-through, and restored connections received no honeypot label. With the
-full-version banner, the detector identified `BaseHTTPServer` in all four cases.
-
-The Linux and Mac bundles include the product-only presentation. The
-[implementation guide](camouflage/README.md) covers both presentations. The
-[recorded experiment](review/codex-cloud/http-camouflage-20261122/README.md)
-documents the earlier full-version control. For development, see the
-[Cloud workflow](AGENTS.md) and [project roadmap](docs/honeypot-camouflage-roadmap.md).
-The [recovered HTTP baseline](review/honeypot-signals-v0.1.0/README.md) preserves
-the original experiment. The development branch name, `codex/cloud-netbus-dev`,
-comes from earlier detector work.
-
-<details>
-<summary>Upstream Nmap downloads, documentation and licensing</summary>
-
-### Nmap [![Build Status](https://github.com/nmap/nmap/actions/workflows/build.yml/badge.svg)](https://github.com/nmap/nmap/actions/workflows/build.yml)
-
-Nmap is released under a custom license, which is based on (but not compatible
-with) GPLv2. The Nmap license allows free usage by end users, and we also offer
-a commercial license for companies that wish to redistribute Nmap technology
-with their products. See [Nmap Copyright and Licensing](https://nmap.org/book/man-legal.html)
-for full details.
-
-The latest version of this software as well as binary installers for Windows,
-macOS, and Linux (RPM) are available from
-[Nmap.org](https://nmap.org/download.html)
-
-Full documentation is also available
-[on the Nmap.org website](https://nmap.org/docs.html).
-
-Questions and suggestions may be sent to
-[the Nmap-dev mailing list](https://nmap.org/mailman/listinfo/dev).
-
-### Installing upstream Nmap
-Ideally, you should be able to just type:
-
-    ./configure
-    make
-    make install
-
-For far more in-depth compilation, installation, and removal notes, read the
-[Nmap Install Guide](https://nmap.org/book/install.html) on Nmap.org.
-
-### Using Nmap
-Nmap has a lot of features, but getting started is as easy as running `nmap
-scanme.nmap.org`. Running `nmap` without any parameters will give a helpful
-list of the most common options, which are discussed in depth in [the man
-page](https://nmap.org/book/man.html). Users who prefer a graphical interface
-can use the included [Zenmap front-end](https://nmap.org/zenmap/).
-
-### Contributing to Nmap
-Information about filing bug reports and contributing to the Nmap project can
-be found in the [HACKING](HACKING) and [CONTRIBUTING.md](CONTRIBUTING.md)
-files.
-
-</details>
+This repository is a fork of Nmap. Upstream maintains the scanner, its documentation and its licensing terms. [Nmap downloads](https://nmap.org/download.html) · [Nmap manual](https://nmap.org/book/man.html) · [License](LICENSE) · [Contributing](CONTRIBUTING.md)

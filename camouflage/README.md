@@ -1,184 +1,105 @@
-# Lua honeypot camouflage for an HTTP service
+# HTTP camouflage reference for developers
 
-This reference implementation places a **Lua presentation profile** in front of
-a working HTTP application. It answers a narrowly recognized non-HTTP SIP
-OPTIONS request with a historical Dionaea response. Valid HTTP traffic is
-forwarded unchanged, including normal OPTIONS and CORS preflight requests.
+This loopback demo runs a working HTTP application behind a small TCP adapter.
+The adapter forwards ordinary HTTP to the application. When the first request is
+a SIP OPTIONS request matching the Lua profile, the adapter sends a fixed
+response associated with the Dionaea honeypot. The experiment measures what
+Nmap reports and whether HTTP clients can still use the application.
 
-The profile is server-side code. The independent classification experiment uses
-the existing Nmap service-probe database without editing it or adding a custom
-NSE fingerprint. This is a plaintext, IPv4 loopback implementation for developing
-and measuring the technique. Attacker deterrence is a separate, untested claim.
+For SSH, see the [managed OpenSSH package](native/managed-openssh/README.md)
+or the [separate loopback SSH demo](SSH.md).
 
-For the key-authenticated SSH application, SFTP transfer and same-port scan
-comparison, see the [SSH guide](SSH.md).
+## Run the HTTP demo
 
-## Files
+Run the following commands from the root of the checkout. The demo needs
+Python 3.9 or later, Lua 5.4, and two free loopback ports. The examples use
+`curl` as the HTTP client.
 
-| File | Responsibility |
-| --- | --- |
-| [`lua/dionaea_sip.lua`](lua/dionaea_sip.lua) | Pure Lua decision and bounded imitation response. |
-| [`lua/decide.lua`](lua/decide.lua) | Small stdin/stdout bridge to an ordinary Lua interpreter. |
-| [`adapter.py`](adapter.py) | TCP prefix inspection and transparent bidirectional forwarding. |
-| [`reference_app.py`](reference_app.py) | Stateful application with login, session revocation, reads/writes, CORS, and streaming. |
-| [`tests/test_profile.lua`](tests/test_profile.lua) | HTTP/SIP boundary and incomplete-input checks. |
-| [`../tools/codex-cloud/test_http_camouflage.py`](../tools/codex-cloud/test_http_camouflage.py) | Same-port application and ordinary Nmap comparison. |
+1. Start the application in one terminal.
 
-## Run the reference application and adapter
+   ```sh
+   python3 camouflage/reference_app.py --port 18081 --presentation basehttp
+   ```
 
-Python 3.9+ and Lua 5.4 are sufficient for the two runtime components. The
-repository's prepared runtime supplies Lua and Nmap for the experiment:
+2. Start the adapter in a second terminal. This command looks for `lua5.4` or
+   `lua` on your path. If you built the test runtime below, you can omit
+   `--lua` and its argument.
 
-```sh
-bash tools/codex-cloud/setup.sh
-```
+   ```sh
+   python3 camouflage/adapter.py --listen-port 8081 --backend-port 18081 \
+     --mode dionaea-sip --lua "$(command -v lua5.4 || command -v lua)"
+   ```
 
-Start the application in one terminal:
+3. In a third terminal, check the application through the adapter. The second
+   request asks the application which methods a browser may use on `/state`.
 
-```sh
-python3 camouflage/reference_app.py --port 18081 --presentation basehttp
-```
+   ```sh
+   curl -i http://127.0.0.1:8081/health
+   curl -i -X OPTIONS http://127.0.0.1:8081/state \
+     -H 'Origin: https://client.example.test' \
+     -H 'Access-Control-Request-Method: PUT' \
+     -H 'Access-Control-Request-Headers: Content-Type'
+   ```
 
-Start the adapter in another terminal:
+With `basehttp`, both responses retain the application's `Server: BaseHTTP`
+and `Date` headers. To exercise state changes, send
+`{"username":"alice","password":"local-test-password"}` to `POST /login` as JSON.
+Use the returned cookie for `PUT /state` with a JSON `value`, then read it back
+with `GET /state`. `POST /logout` revokes the cookie. Restarting the application
+resets its in-memory state. [Reference application](reference_app.py)
 
-```sh
-python3 camouflage/adapter.py \
-  --listen-port 8081 --backend-port 18081 --mode dionaea-sip
-```
-
-Both processes bind `127.0.0.1`. To use another Lua installation, pass
-`--lua /absolute/path/to/lua` to the adapter. Use `--mode passthrough` to keep
-the same transport path with imitation disabled. The backend port must differ
-from the listener port. Existing listeners are never stopped or replaced.
-
-Examples of ordinary application operations:
-
-```sh
-curl -i http://127.0.0.1:8081/health
-curl -i -X OPTIONS http://127.0.0.1:8081/state \
-  -H 'Origin: https://client.example.test' \
-  -H 'Access-Control-Request-Method: PUT' \
-  -H 'Access-Control-Request-Headers: Content-Type'
-```
-
-The published local test account is `alice` / `local-test-password`.
-`POST /login` accepts a JSON object with `username` and `password` and issues an
-opaque session cookie. Use that cookie for `GET /state`, `PUT /state` with a
-JSON `value`, and `POST /logout`. Logout invalidates the session. This reference
-account and in-memory store are test application components.
-
-## Lua interface
+## Lua interface and forwarding
 
 ```lua
 local profile = dofile("camouflage/lua/dionaea_sip.lua")
-local result = profile.decide("OPTIONS sip:nm SIP/2.0\r\n")
--- result.action == "reply"; result.response contains the fixed wire response.
-
-local normal = profile.decide("OPTIONS /state HTTP/1.1\r\n")
--- normal.action == "pass"; the application's response is retained.
+local sip = profile.decide("OPTIONS sip:nm SIP/2.0\r\n")    -- sip.action == "reply"
+local http = profile.decide("OPTIONS /state HTTP/1.1\r\n") -- http.action == "pass"
 ```
 
-The accepted line is uppercase `OPTIONS`, one space, a nonempty printable ASCII
-`sip:` or `sips:` URI, one space, `SIP/2.0`, and CRLF. This is deliberately a
-limited profile, not a complete SIP parser. Incomplete lines, unsupported
-syntax, and inputs beyond 8 KiB return `pass`.
+A `reply` result carries the wire bytes in `response`. The accepted first line
+has uppercase `OPTIONS`, a printable nonempty `sip:` or `sips:` address,
+`SIP/2.0`, single spaces between fields and a final CRLF. For `pass`, the
+adapter forwards the buffered prefix and relays the rest of the TCP stream in
+both directions. HTTP request bodies, later requests on a keep-alive connection,
+and CORS preflights reach the backend. Use `--mode passthrough` to disable the
+profile on the same transport. [Lua profile](lua/dionaea_sip.lua) · [Lua driver](lua/decide.lua) · [TCP adapter](adapter.py)
 
-The adapter inspects only the **first request line of a TCP connection**. It
-bypasses noncandidate prefixes early. After a pass decision, all bytes in both
-directions are relayed without further parsing, including already buffered
-headers and bodies, keepalive requests, pipelined requests, and chunk framing.
-A SIP-looking string inside an HTTP body does not change that decision. A
-later SIP request on an already forwarded connection is not intercepted.
+The adapter inspects up to 8 KiB for up to 10 seconds. An incomplete or oversized
+prefix is passed to the backend. A Lua failure or 1-second policy timeout also
+forwards the request and increments `policy_errors`. The defaults allow 32 active
+connections, 64 KiB of buffering per direction, 3 seconds to connect to the
+backend and 30 seconds of relay idle time. The reference application supports
+plaintext HTTP/1.0 and HTTP/1.1 with Content-Length request bodies and chunked
+response streaming. [Profile tests](tests/test_profile.lua)
 
-The profile's historical response advertises POST as part of its fixed
-fingerprint. That response is sent only on the non-HTTP SIP path. Ordinary HTTP
-OPTIONS obtains the real application's method list, rather than that legacy
-advertisement.
+## Reproduce the comparison
 
-## Transport bounds and failure behavior
-
-| Property | Default |
-| --- | --- |
-| Candidate prefix | At most 8 KiB |
-| Initial prefix deadline | 10 seconds |
-| Lua process deadline | 1 second |
-| Backend connection deadline | 3 seconds |
-| Relay idle deadline | 30 seconds |
-| Relay buffers | At most 64 KiB per direction |
-| Active connections | At most 32 |
-
-Prefix overflow or expiry forwards the bytes already received to the backend.
-A Lua execution failure also bypasses the profile and increments `policy_errors`.
-The fixed driver is executed with `lua -E` and no shell; request bytes are never
-Lua source or filenames. Missing Lua is an explicit startup error in active
-mode. Backend failures and capacity rejection have separate counters.
-
-The adapter handles partial writes, backpressure, and half-close. After sending
-an imitation response it closes its write side and drains a bounded header
-tail, allowing split SIP probes to receive the whole response. Shutdown closes
-remaining connections. These bounds are part of the reference implementation;
-they do not establish production throughput or availability properties.
-
-## Application and classification experiment
-
-Stop the manual demo listeners before running the comparison, which owns its
-own temporary application instances and the same loopback port 8081:
+Stop both demo processes with Ctrl-C to free port 8081. Use a Linux checkout
+whose path has no spaces, with Bash, Git, Python 3.9+, GCC, G++, make, tar and
+the standard build utilities available. The setup builds the checkout's Nmap
+and Lua. The comparison prints the path to its fresh `summary.json`.
 
 ```sh
-.codex-cache/runtime/bin/lua -E camouflage/tests/test_profile.lua
-python3 tools/codex-cloud/test_http_camouflage.py
+bash tools/codex-cloud/setup.sh --jobs 4
+python3 -B tools/codex-cloud/test_http_camouflage.py
 ```
 
-Every output directory is fresh. The harness compares:
+For each presentation the harness compares a direct connection, pass-through,
+active camouflage, and a restored direct connection on the same port.
+It checks HTTP before and after each ordinary Nmap service scan. On the
+reference application, authentication, state writes, logout, OPTIONS/CORS,
+pipelining, and streamed responses passed in all 12 cases.
 
-| Condition | Public port | Application path |
+| Application's `--presentation` | HTTP `Server` header | Nmap product with the profile active |
 | --- | --- | --- |
-| A: direct | 8081 | Reference application directly. |
-| B: pass-through | 8081 | Same application code/configuration through the identity adapter. |
-| C: active | 8081 | Same adapter with the Lua profile enabled. |
-| A restored | 8081 | Direct application again. |
+| `generic` | Absent | `Dionaea Honeypot httpd` |
+| `basehttp` | `BaseHTTP` | `Dionaea Honeypot httpd` |
+| `basehttp-versioned` | BaseHTTP and Python version numbers | `BaseHTTPServer` |
 
-Each instance starts with identical application state. B/C use a separate
-ephemeral backend port; only port 8081 is scanned. The detector binary, probe
-database, full script index, scan settings, and application presentation stay
-fixed within each group. Session tokens and Date values are the only normalized
-response fields; their presence and cookie attributes remain part of comparison.
+The versioned header identifies the application before Nmap tries the SIP
+request. This is the expected negative control. In the earlier published record,
+`basehttp` refers to the versioned presentation now called `basehttp-versioned`.
+Each case saves its scan output alongside the application
+checks. [Comparison harness](../tools/codex-cloud/test_http_camouflage.py) · [Archived measurements](../review/codex-cloud/http-camouflage-20261122/README.md) · [Project roadmap](../docs/honeypot-camouflage-roadmap.md)
 
-The application sets its HTTP banner once at startup. The adapter forwards it
-unchanged. Each presentation is tested with all four conditions above.
-
-| `--presentation` | HTTP `Server` header | Purpose |
-| --- | --- | --- |
-| `generic` (default) | Absent | Original reference application. |
-| `basehttp` | `BaseHTTP` | Identifies the HTTP implementation and omits software versions on all routes. |
-| `basehttp-versioned` | Standard library default, including BaseHTTP and Python versions | Reproduces the original BaseHTTP negative control. |
-
-All three use the same request handler and retain the HTTP `Date` header.
-The harness checks the actual banner on successful and error responses in each
-condition. In `summary.json`, `basehttp_camouflage` reports whether the
-product-only configuration receives the Dionaea label with the adapter active.
-`recognized_basehttp_camouflage` records the early BaseHTTP identification
-expected with the full-version control.
-
-The application checks cover authentication and refusal, state mutation and
-retention across scanning, session revocation, normal OPTIONS/CORS, error bodies,
-large binary echo with SIP text inside the body, chunked response streaming,
-segmented/pipelined requests, `100 Continue`, half-close, and prefix-limit bypass.
-The reference app accepts Content-Length request bodies and explicitly rejects
-chunked requests; transparent forwarding does not add backend capabilities.
-
-HTTP/1.0 and HTTP/1.1 behavior is measured within these application bounds.
-TLS termination, HTTP/2, HTTP/3, arbitrary nginx/Apache integrations, and public
-deployment are separate work. No response protocol downgrade or HTTP body
-replacement is performed by this adapter.
-
-See the [2026-11-22 measured record](../review/codex-cloud/http-camouflage-20261122/README.md)
-and the [project roadmap](../docs/honeypot-camouflage-roadmap.md) for actual
-outcomes and subsequent work. The historical record used the name `basehttp`
-for the full-version control, now available as `basehttp-versioned`.
-
-## License
-
-The new runtime code and profile tests in this directory are available under
-the [BSD-2-Clause license](LICENSE), consistent with the recovered camouflage
-bundle. Nmap and files outside this directory retain their respective licenses.
+The reference runtime and profile tests use the [BSD-2-Clause license](LICENSE).
