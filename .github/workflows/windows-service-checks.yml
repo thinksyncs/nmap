@@ -24,7 +24,10 @@ jobs:
         run: |
           $text = (& wsl.exe --list --verbose 2>&1 | Out-String).Replace([string][char]0, '').Trim()
           $text = $text -replace '[\r\n]+',' / '
-          Write-Host "::notice title=WSL reported distributions::exit=$LASTEXITCODE; $text"
+          $code = $LASTEXITCODE
+          Write-Host "::notice title=WSL reported distributions::exit=$code; $text"
+          if ($code -ne 0 -and $text -notmatch 'no installed distributions') { exit 1 }
+          exit 0
       - name: Fetch public Debian guest root and verify its checksum
         shell: pwsh
         timeout-minutes: 2
@@ -40,6 +43,7 @@ jobs:
           try { $zip.CopyTo($dest) } finally { $dest.Dispose(); $zip.Dispose(); $src.Dispose() }
           Write-Host "::notice title=Debian image::Verified Debian trixie slim $h"
       - name: Register a disposable WSL1 guest on the ephemeral VM
+        id: registration
         timeout-minutes: 2
         shell: pwsh
         run: |
@@ -57,7 +61,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "release query exited $LASTEXITCODE" }
           Write-Host "::notice title=WSL guest boot::$release"
       - name: Remove this run's own guest
-        if: always()
+        if: always() && steps.registration.outcome == 'success'
         timeout-minutes: 1
         shell: pwsh
         run: |
