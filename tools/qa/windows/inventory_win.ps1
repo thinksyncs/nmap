@@ -29,10 +29,11 @@ function Send-Notice([string]$title, [string]$value) {
 }
 function Start-RecordedProcess([string]$exe, [string[]]$arguments, [string]$prefix) {
     # Start-Process joins ArgumentList into a native command line on Windows.
-    # None of these arguments end in a backslash. Quote paths with spaces intact.
+    # WSL 1 on Server 2022 parses switches in its raw command line. Leave
+    # switches bare and quote only paths that need enclosing double quotes.
     $quoted = foreach ($arg in $arguments) {
         if ($arg.Contains('"') -or $arg.EndsWith('\')) { throw 'Unexpected quote or trailing backslash in process argument.' }
-        '"' + $arg + '"'
+        if ($arg -match '\s' -or $arg.Length -eq 0) { '"' + $arg + '"' } else { $arg }
     }
     Start-Process -FilePath $exe -ArgumentList ($quoted -join ' ') -NoNewWindow -PassThru `
         -RedirectStandardOutput "$prefix.stdout.txt" -RedirectStandardError "$prefix.stderr.txt"
