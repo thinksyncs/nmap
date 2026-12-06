@@ -38,11 +38,11 @@ jobs:
       - name: Verify the relocation fix from the exact branch commit
         shell: pwsh
         run: |
-          $commit = '182e1db68e42d009d2ed8b4bfc8f3d54570512cf'
+          $commit = 'ccee4ac8e9ceb31a09438d78fd36af183ec4e8b9'
           $ftp = Join-Path $env:RUNNER_TEMP 'QA Windows デモ/ftp-demo'
           $hashes = @{
-            'check.py' = '282f6af73df036ca018edfaf20ccf2e689cd7476598dd467c3c9ab6a607c8a58'
-            'foreground.sh' = 'e19f290c0f0256fee71beb953c43416e21ce87be96bbb073f22253ba94473463'
+            'check.py' = '03456eede3d6658d9a7ad26b752c8a8a51517ee063eab6115836acf1368a3d4c'
+            'foreground.sh' = '7c977d63ed095c5985904dc8f11d64fd2d52f844a00c288f8bccfc31e77e9e88'
           }
           foreach ($file in $hashes.Keys) {
             $destination = Join-Path $ftp $file
@@ -51,6 +51,37 @@ jobs:
               throw "Unexpected relocation fix input: $file"
             }
           }
+      - name: Compare native Windows loader status in the chosen Cygwin runtime
+        shell: pwsh
+        run: |
+          $cygwin = Join-Path $env:RUNNER_TEMP 'cygwin-demo'
+          $bin = Join-Path $cygwin 'bin'
+          $source = Join-Path $env:RUNNER_TEMP 'QA Windows デモ/ftp-demo/bin/proftpd.exe'
+          $outside = Join-Path $env:RUNNER_TEMP 'probe-ftp.exe'
+          $inside = Join-Path $bin 'probe-ftp.exe'
+          Copy-Item -LiteralPath $source -Destination $outside
+          Copy-Item -LiteralPath $source -Destination $inside
+          $dll = Get-Item -LiteralPath (Join-Path $bin 'cygwin1.dll')
+          Write-Host "::notice title=Selected runtime DLL::$($dll.VersionInfo.ProductVersion) $((Get-FileHash -LiteralPath $dll.FullName).Hash)"
+          function Check-Loader($label, $program) {
+            $out = Join-Path $env:RUNNER_TEMP "$label.out"
+            $err = Join-Path $env:RUNNER_TEMP "$label.err"
+            try {
+              $process = Start-Process -FilePath $program -ArgumentList '-v' -NoNewWindow -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+              if (!$process.WaitForExit(10000)) {
+                $process.Kill($true)
+                throw 'Version check timed out.'
+              }
+              $detail = ((Get-Content -LiteralPath $out,$err) -join ' / ').Replace('%','%25')
+              Write-Host "::notice title=ProFTPD loader ${label}::exit=$($process.ExitCode) hex=$('{0:X8}' -f $process.ExitCode) $detail"
+            } catch {
+              Write-Host "::notice title=ProFTPD loader ${label}::$($_.Exception.Message)"
+            }
+          }
+          Check-Loader 'default-path' $outside
+          $env:PATH = "$bin;$env:PATH"
+          Check-Loader 'selected-path' $outside
+          Check-Loader 'next-to-dll' $inside
       - name: Test the packaged binary without compilation
         shell: pwsh
         run: |
