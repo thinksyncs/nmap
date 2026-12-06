@@ -44,12 +44,18 @@ SFTP を手動で試すときは、ローカル固定ドライブ上のユーザ
 
 ## Nginx で HTTPS を使う
 
-HTTP アダプターをポート 18080 で起動したまま、インストール先の `nginx` フォルダーに TLS 証明書を `leaf.pem`、秘密鍵を `leaf-key.pem` として置きます。証明書はクライアントが信頼するものを使い、SAN に `127.0.0.1` を含めてください。[Nginx 1.31.10](https://github.com/nginx/nginx/releases/tag/release-1.31.10)
+HTTP アダプターをポート 18080 で起動したままにします。Windows 版 Nginx の実行先は、パス全体を ASCII 文字にしてください。デモのインストール先と HTTP・SSH の実行先には日本語を使えます。インストール先から次のコマンドを実行し、自分だけが使う書き込み可能な場所に HTTPS 用の新しいフォルダーを作成します。`C:\work` はその場所に読み替えてください。[Nginx 1.31.10](https://github.com/nginx/nginx/releases/tag/release-1.31.10)
 
 ```powershell
-Set-Location -LiteralPath "$env:LOCALAPPDATA\basehttp-demo\nginx"
-New-Item -Force -ItemType Directory -Path .\logs | Out-Null
-Copy-Item -LiteralPath ../nginx-windows.conf -Destination ./nginx-windows.conf
+Set-Location -LiteralPath "$env:LOCALAPPDATA\basehttp-demo"
+$https = 'C:\work\basehttp-https'
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\prepare-https.ps1 -Directory $https
+```
+
+HTTPS 用のフォルダーに TLS 証明書を `leaf.pem`、秘密鍵を `leaf-key.pem` として置きます。証明書はクライアントが信頼するものを使い、SAN に `127.0.0.1` を含めてください。同じ PowerShell で Nginx を起動します。
+
+```powershell
+Set-Location -LiteralPath $https
 & .\nginx.exe -c nginx-windows.conf
 ```
 

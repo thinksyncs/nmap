@@ -33,6 +33,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $assets 'README-windows.md') -Destination (Join-Path $root 'README.md')
     Copy-Item -LiteralPath (Join-Path $assets 'README-windows-ja.md') -Destination (Join-Path $root 'README-ja.md')
     Copy-Item -LiteralPath (Join-Path $assets 'nginx-windows.conf') -Destination $root
+    Copy-Item -LiteralPath (Join-Path $assets 'prepare-https.ps1') -Destination $root
 
     $nginx = Join-Path $work 'nginx.zip'
     $nginxDigest = 'f1ce5ab677b51bff3f40be1a696b7aa8c959897d8148ed824faee8f0a3a3a22a'

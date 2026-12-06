@@ -44,12 +44,18 @@ For your own SFTP test, keep the sample directory on a fixed local drive in your
 
 ## Use HTTPS with Nginx
 
-Keep the HTTP adapter running on port 18080. Put your TLS certificate in the installed `nginx` directory as `leaf.pem` and its private key as `leaf-key.pem`. Use a certificate your client trusts with `127.0.0.1` in its subject alternative names. [Nginx 1.31.10](https://github.com/nginx/nginx/releases/tag/release-1.31.10)
+Keep the HTTP adapter running on port 18080. Windows Nginx needs a path made of ASCII characters. The demo, HTTP adapter and SSH service support Unicode installation paths. From the demo folder, prepare a new HTTPS directory under a private location you can write to. Replace `C:\work` with that location. [Nginx 1.31.10](https://github.com/nginx/nginx/releases/tag/release-1.31.10)
 
 ```powershell
-Set-Location -LiteralPath "$env:LOCALAPPDATA\basehttp-demo\nginx"
-New-Item -Force -ItemType Directory -Path .\logs | Out-Null
-Copy-Item -LiteralPath ../nginx-windows.conf -Destination ./nginx-windows.conf
+Set-Location -LiteralPath "$env:LOCALAPPDATA\basehttp-demo"
+$https = 'C:\work\basehttp-https'
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\prepare-https.ps1 -Directory $https
+```
+
+Save your TLS certificate as `leaf.pem` and its private key as `leaf-key.pem` in that HTTPS directory. Use a certificate your client trusts with `127.0.0.1` in its subject alternative names. Start Nginx in the same PowerShell window.
+
+```powershell
+Set-Location -LiteralPath $https
 & .\nginx.exe -c nginx-windows.conf
 ```
 

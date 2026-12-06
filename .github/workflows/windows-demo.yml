@@ -86,6 +86,7 @@ jobs:
           Write-Host "::notice title=Windows host::$($hostOS.Caption) $($hostOS.Version) $($hostOS.OSArchitecture)"
           Write-Host "::notice title=Candidate ZIP SHA-256::$env:ARCHIVE_SHA256"
       - name: Install from a clean directory using Windows PowerShell
+        id: installed
         shell: pwsh
         run: |
           $installer = Join-Path $env:RUNNER_TEMP 'demo-bundle/install.ps1'
@@ -144,7 +145,10 @@ jobs:
           $demo = Join-Path $env:RUNNER_TEMP $env:DEMO_DIRECTORY_NAME
           $python = Join-Path $demo '.ssh-venv/Scripts/python.exe'
           $report = Join-Path $env:RUNNER_TEMP 'windows-demo-result.json'
-          & $python -I -B "$demo/camouflage/tests/check_windows_demo.py" --demo $demo --lua "$demo/liblua/lua.exe" --report $report --bundled-nginx
+          $nginx = Join-Path $env:RUNNER_TEMP 'QA Nginx runtime'
+          & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "$demo/prepare-https.ps1" -Directory $nginx
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -I -B "$demo/camouflage/tests/check_windows_demo.py" --demo $demo --lua "$demo/liblua/lua.exe" --report $report --bundled-nginx --nginx-directory $nginx
           $status = $LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report }
           exit $status
@@ -156,12 +160,15 @@ jobs:
           & "$demo/.ssh-venv/Scripts/python.exe" -B -m unittest discover -s camouflage/tests -p test_ssh_service.py -v
           exit $LASTEXITCODE
       - name: Set up the Cygwin runtime for FTP
+        id: ftp_runtime
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         uses: cygwin/cygwin-install-action@cbd7f4df4203f563b16dee7511c809e08742504a
         with:
           install-dir: ${{ runner.temp }}/cygwin-demo
           add-to-path: 'false'
           packages: openssl libcrypt2
       - name: Verify installed ProFTPD without rebuilding
+        if: ${{ !cancelled() && steps.ftp_runtime.outcome == 'success' }}
         shell: pwsh
         run: |
           $cygwin = Join-Path $env:RUNNER_TEMP 'cygwin-demo'
@@ -169,8 +176,15 @@ jobs:
             if (Test-Path -LiteralPath (Join-Path $cygwin "bin/$tool")) { throw "Build tool present on the FTP runtime: $tool" }
           }
           $demo = Join-Path $env:RUNNER_TEMP $env:DEMO_DIRECTORY_NAME
-          & "$demo/.ssh-venv/Scripts/python.exe" -I -B "$demo/ftp-demo/check.py" --cygwin-root $cygwin --self-test
-          exit $LASTEXITCODE
+          $log = & "$demo/.ssh-venv/Scripts/python.exe" -I -B "$demo/ftp-demo/check.py" --cygwin-root $cygwin --self-test 2>&1 | Out-String
+          $status = $LASTEXITCODE
+          Write-Host $log
+          if ($status -ne 0) {
+            $detail = ($log -split '\r?\n' | Where-Object { $_ } | Select-Object -Last 18) -join ' / '
+            if ($detail.Length -gt 3000) { $detail = $detail.Substring($detail.Length - 3000) }
+            Write-Host "::error title=Installed FTP diagnostic::$($detail.Replace('%','%25'))"
+          }
+          exit $status
       - name: Preserve the installed web and SSH test report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

@@ -120,7 +120,7 @@ try {
         'camouflage/reference_app.py', 'camouflage/adapter.py',
         'camouflage/lua/decide.lua', 'camouflage/lua/dionaea_sip.lua',
         'camouflage/tests/test_profile.lua', 'liblua/lua.exe',
-        'nginx/nginx.exe', 'nginx-windows.conf',
+        'nginx/nginx.exe', 'nginx-windows.conf', 'prepare-https.ps1',
         'ftp-demo/bin/proftpd.exe', 'ftp-demo/check.py', 'ftp-demo/foreground.sh',
         'ftp-demo/proftpd.conf', 'ftp-demo/proftpd-normal.conf', 'ftp-demo/proftpd-nepenthes.conf'
     )

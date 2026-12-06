@@ -215,42 +215,52 @@ def stop_nginx(process, args, work):
 
 
 def bundled_https_application(demo, work):
-    nginx = (demo / "nginx" / "nginx.exe").resolve(strict=True)
-    config = (demo / "nginx-windows.conf").read_bytes()
-    (work / "nginx-windows.conf").write_bytes(config)
-    (work / "logs").mkdir()
-    _, client = create_tls_contexts(work)
-
+    require(str(work).isascii(), "Use an ASCII path for the prepared Nginx directory")
+    nginx = (work / "nginx.exe").resolve(strict=True)
+    nginx_digest = hashlib.sha256(nginx.read_bytes()).hexdigest()
+    installed_digest = hashlib.sha256((demo / "nginx" / "nginx.exe").read_bytes()).hexdigest()
+    require(nginx_digest == installed_digest, "Prepared Nginx executable differs from the installed bundle")
+    config = (work / "nginx-windows.conf").read_bytes()
+    require(config == (demo / "nginx-windows.conf").read_bytes(),
+            "Prepared Nginx configuration differs from the installed bundle")
+    require((work / "logs").is_dir(), "Prepared Nginx directory is missing logs/")
     build = subprocess.run([str(nginx), "-V"], capture_output=True, text=True, timeout=10, check=True)
     build_info = build.stdout + build.stderr
     require("nginx/1.31.10" in build_info and "--with-stream_ssl_module" in build_info,
             "Expected bundled Nginx 1.31.10 with stream TLS")
-    # Windows Nginx resolves paths relative to its current directory. Run from
-    # the canonical fixture directory to avoid short Windows path aliases.
-    args = [str(nginx), "-c", "nginx-windows.conf"]
-    valid = subprocess.run([*args, "-t"], cwd=work, capture_output=True, text=True, timeout=10)
-    require(valid.returncode == 0, f"Bundled Nginx configuration failed: {valid.stderr[-900:]}")
-    with (work / "nginx-stdout.log").open("wb") as log:
-        process = subprocess.Popen(args, cwd=work, stdout=log, stderr=log)
-        try:
-            wait_for_nginx(process, client, work)
-            result = web_application(HTTPS_PORT, client)
-            result["hostname_error"] = reject_wrong_tls_name(HTTPS_PORT, client)
+    credentials = (work / "leaf.pem", work / "leaf-key.pem")
+    require(all(not path.exists() and not path.is_symlink() for path in credentials),
+            "Use a fresh Nginx test directory without existing certificates or keys")
+    try:
+        _, client = create_tls_contexts(work)
+        args = [str(nginx), "-c", "nginx-windows.conf"]
+        valid = subprocess.run([*args, "-t"], cwd=work, capture_output=True, text=True, timeout=10)
+        require(valid.returncode == 0, f"Bundled Nginx configuration failed: {valid.stderr[-900:]}")
+        with (work / "nginx-stdout.log").open("wb") as log:
+            process = subprocess.Popen(args, cwd=work, stdout=log, stderr=log)
             try:
-                request(HTTPS_PORT, "GET", "/health", tls=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT))
-            except ssl.SSLCertVerificationError as exc:
-                result["untrusted_ca_error"] = exc.verify_code
-            else:
-                raise RuntimeError("HTTPS client accepted an untrusted certificate")
-        finally:
-            graceful = stop_nginx(process, args, work)
+                wait_for_nginx(process, client, work)
+                result = web_application(HTTPS_PORT, client)
+                result["hostname_error"] = reject_wrong_tls_name(HTTPS_PORT, client)
+                try:
+                    request(HTTPS_PORT, "GET", "/health", tls=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT))
+                except ssl.SSLCertVerificationError as exc:
+                    result["untrusted_ca_error"] = exc.verify_code
+                else:
+                    raise RuntimeError("HTTPS client accepted an untrusted certificate")
+            finally:
+                graceful = stop_nginx(process, args, work)
+    finally:
+        for path in credentials:
+            path.unlink(missing_ok=True)
     require(graceful, "Bundled Nginx did not shut down using its documented quit command")
     result.update(
         verify_private_ca=True, nginx=build_info.splitlines()[0],
-        nginx_sha256=hashlib.sha256(nginx.read_bytes()).hexdigest(),
+        nginx_sha256=nginx_digest,
         config_sha256=hashlib.sha256(config).hexdigest(),
         http_after_https_bytes=web_application(HTTP_PORT)["bytes"],
         nginx_graceful_shutdown=True,
+        exact_installed_nginx_and_configuration=True,
     )
     return result
 
@@ -369,7 +379,11 @@ def main():
     parser.add_argument("--report", required=True, type=Path)
     parser.add_argument("--bundled-nginx", action="store_true",
                         help="check the installed Windows Nginx and the shipped TLS configuration")
+    parser.add_argument("--nginx-directory", type=Path,
+                        help="ASCII runtime created by the installed prepare-https.ps1")
     args = parser.parse_args()
+    if args.bundled_nginx != (args.nginx_directory is not None):
+        parser.error("--bundled-nginx and --nginx-directory must be used together")
 
     demo = args.demo.resolve()
     application = demo / "camouflage"
@@ -395,7 +409,8 @@ def main():
                     check(checks, "lua_pass", lambda: policy_pass(adapter))
                     check(checks, "http", lambda: web_application(frontend))
                     if args.bundled_nginx:
-                        check(checks, "https", lambda: bundled_https_application(demo, work))
+                        check(checks, "https", lambda: bundled_https_application(
+                            demo, args.nginx_directory.resolve(strict=True)))
                     else:
                         check(checks, "https", lambda: asyncio.run(https_application(frontend, work)))
         except Exception as exc:
