@@ -6,6 +6,8 @@ cd "$work"
 daemon=
 cleanup() { if test -n "$daemon"; then kill "$daemon" 2>/dev/null || :; wait "$daemon" 2>/dev/null || :; fi; }
 trap cleanup EXIT
+set -E
+trap 'rc=$?; printf "::error title=Harness assertion::line %s, exit %s\n" "$LINENO" "$rc"; exit "$rc"' ERR
 unset SSH_AUTH_SOCK SSH_AGENT_PID
 source=https://codeload.github.com/proftpd/proftpd/tar.gz/refs/tags/v1.3.9f
 package=https://raw.githubusercontent.com/thinksyncs/nmap/ec950189098c1d0a80d59f267a31c94169a9edf9/camouflage/downloads/service-camouflage_1.6.0_amd64.deb

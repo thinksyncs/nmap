@@ -38,7 +38,15 @@ jobs:
           curl -qfsSL --proto '=https' --proto-redir '=https' --retry 2 \
             "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/tools/qa/macos-$PROTOCOL.sh" \
             -o "$RUNNER_TEMP/test.sh"
-          /bin/bash "$RUNNER_TEMP/test.sh" 2>&1 | tee "$RUNNER_TEMP/results.log"
+          if /bin/bash "$RUNNER_TEMP/test.sh" >"$RUNNER_TEMP/results.log" 2>&1; then
+            cat "$RUNNER_TEMP/results.log"
+          else
+            cat "$RUNNER_TEMP/results.log"
+            tail -12 "$RUNNER_TEMP/results.log" | while IFS= read -r line; do
+              printf '::error title=Local test diagnostic::%s\n' "$line"
+            done
+            exit 1
+          fi
       - name: Preserve observations
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

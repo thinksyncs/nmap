@@ -10,6 +10,8 @@ cleanup() {
   done
 }
 trap cleanup EXIT
+set -E
+trap 'rc=$?; printf "::error title=Harness assertion::line %s, exit %s\n" "$LINENO" "$rc"; exit "$rc"' ERR
 unset SSH_AUTH_SOCK SSH_AGENT_PID
 release=https://raw.githubusercontent.com/thinksyncs/nmap/d56847387682fdf250f397caf9f34843cf462ae6/camouflage/downloads
 for file in install.sh basehttp-demo.zip; do
