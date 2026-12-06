@@ -1,0 +1,56 @@
+name: Windows demo stock Nmap inventory
+
+on:
+  push:
+    branches: ['verify/windows-native-demo']
+
+permissions:
+  actions: read
+
+jobs:
+  inventory:
+    name: Windows Server 2022 x64 loopback
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - name: Retrieve the measurement scripts for this commit
+        shell: pwsh
+        run: |
+          $source = Join-Path $env:RUNNER_TEMP 'source.tar.gz'
+          curl.exe -qfsSL --retry 2 --max-time 60 "https://codeload.github.com/$env:GITHUB_REPOSITORY/tar.gz/$env:GITHUB_SHA" -o $source
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          tar.exe -xzf $source --strip-components 1
+          exit $LASTEXITCODE
+      - name: Retrieve the bundle that passed the native regression tests
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: basehttp-demo-windows-x64
+          path: ${{ runner.temp }}/verified-bundle
+          github-token: ${{ github.token }}
+          run-id: 47663125590
+      - name: Check the bundle digest and install
+        shell: pwsh
+        run: |
+          $bundle = Join-Path $env:RUNNER_TEMP 'verified-bundle'
+          $archive = Join-Path $bundle 'basehttp-demo-windows-x64.zip'
+          $expected = '1c15b4af94583a420d4ce3ebee91efade2b51efb160115b20226573eb2b98018'
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash -ne $expected) {
+            throw 'Unexpected Windows demo archive.'
+          }
+          & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File (Join-Path $bundle 'install.ps1') -WithSsh -InstallDirectory "$env:RUNNER_TEMP/verified-demo"
+          exit $LASTEXITCODE
+      - name: Observe the local demo before, during and after presentation changes
+        shell: pwsh
+        run: |
+          . ./tools/qa/windows-observer/observer.ps1
+          if (!$env:TEST_NMAP) { throw "Windows Nmap is unavailable: $env:TEST_NMAP_REASON" }
+          $demo = Join-Path $env:RUNNER_TEMP 'verified-demo'
+          & "$demo/.ssh-venv/Scripts/python.exe" -I -B ./tools/qa/windows-observer/observe_demo.py --demo $demo --output "$env:RUNNER_TEMP/windows-inventory"
+          exit $LASTEXITCODE
+      - name: Preserve stock Nmap XML and the application checks
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-demo-stock-inventory
+          path: ${{ runner.temp }}/windows-inventory/
+          if-no-files-found: warn
