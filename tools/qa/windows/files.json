@@ -22,5 +22,11 @@
     "observer.ps1",
     "ftp_cygwin.sh",
     "ftp_windows.py"
+  ],
+  "wsl": [
+    "bootstrap.ps1",
+    "wsl.ps1",
+    "wsl_demo.sh",
+    "ssh_probe.py"
   ]
 }
