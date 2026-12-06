@@ -1,0 +1,36 @@
+name: FTP on Windows with Cygwin
+
+on:
+  push:
+    paths:
+      - 'tools/qa/windows-ftp/**'
+      - '.github/workflows/windows-ftp.yml'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ftp:
+    name: ProFTPD on Windows Server 2022 x64
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - name: Retrieve source for this commit
+        shell: pwsh
+        run: |
+          $source = Join-Path $env:RUNNER_TEMP 'source.tar.gz'
+          curl.exe -qfsSL --retry 2 --max-time 60 "https://codeload.github.com/$env:GITHUB_REPOSITORY/tar.gz/$env:GITHUB_SHA" -o $source
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          tar.exe -xzf $source --strip-components 1
+          exit $LASTEXITCODE
+      - name: Set up the isolated Cygwin build tools
+        uses: cygwin/cygwin-install-action@cbd7f4df4203f563b16dee7511c809e08742504a
+        with:
+          install-dir: 'D:\cygwin-ftp'
+          add-to-path: 'false'
+          packages: gcc-core make libcrypt-devel openssl
+      - name: Build and verify foreground FTP on loopback
+        shell: pwsh
+        run: |
+          python.exe -I -B tools/qa/windows-ftp/check.py --cygwin-root 'D:\cygwin-ftp'
+          exit $LASTEXITCODE

@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Called only by check.py in its disposable Cygwin checkout.
+set -euo pipefail
+umask 077
+export PATH=/usr/bin:/bin LC_ALL=C
+
+action=$1
+assets=$(cygpath -au -- "$2")
+
+if [[ $action == build ]]; then
+    work=$(mktemp -d /tmp/proftpd-windows.XXXXXXXX)
+    printf '%s\n' "$work" > "$assets/work.path"
+else
+    IFS= read -r work < "$assets/work.path"
+    [[ $work =~ ^/tmp/proftpd-windows\.[A-Za-z0-9]{8}$ && -d $work && ! -L $work ]]
+fi
+export HOME="$work/home"
+
+case "$action" in
+    build)
+        install -d "$work"/{files,state,home}
+        tar -xzf "$assets/source.tar.gz" -C "$work"
+        cd "$work/proftpd-$3"
+        if ! ./configure --prefix="$work/install" --localstatedir="$work/state" \
+                --disable-nls --disable-auth-pam > "$assets/configure.log" 2>&1; then
+            tail -40 "$assets/configure.log" >&2
+            exit 1
+        fi
+        if ! make -j4 proftpd.exe > "$assets/build.log" 2>&1; then
+            tail -45 "$assets/build.log" >&2
+            exit 1
+        fi
+        server="$PWD/proftpd.exe"
+        version=$("$server" -v)
+        [[ $version == 'ProFTPD Version 1.3.9f' ]]
+        printf '%s\n' "$version" > "$assets/version"
+        printf '%s\n' "$server" > "$work/exe"
+        ;;
+    prepare)
+        port=$3
+        [[ $port =~ ^[0-9]{4,5}$ && $port -gt 1024 && $port -lt 65536 ]]
+        IFS= read -r server < "$work/exe"
+        # The fixture identity maps only to the current user. Do not install
+        # a service or use the normal Cygwin authentication configuration.
+        hash=$(openssl passwd -6 -stdin)
+        printf 'qa:%s:%s:%s:FTP QA:%s:/bin/sh\n' "$hash" "$(id -u)" "$(id -g)" "$work/files" > "$work/users"
+        printf 'qa:x:%s:qa\n' "$(id -g)" > "$work/groups"
+        cp -- "$assets/proftpd-normal.conf" "$work/profile.conf"
+        cat > "$work/ftp.conf" <<CONF
+ServerName LocalFTP
+ServerType standalone
+DefaultAddress 127.0.0.1
+SocketBindTight on
+UseIPv6 off
+UseReverseDNS off
+Port $port
+User "$(id -un)"
+Group "$(id -gn)"
+AuthOrder mod_auth_file.c
+AuthUserFile "$work/users"
+AuthGroupFile "$work/groups"
+RequireValidShell off
+UseFtpUsers off
+WtmpLog off
+TransferLog none
+SystemLog "$work/daemon.log"
+PidFile "$work/ftp.pid"
+ScoreboardFile "$work/state/scoreboard"
+<IfModule mod_ctrls.c>
+  ControlsEngine off
+</IfModule>
+AllowOverwrite on
+Include "$work/profile.conf"
+ServerIdent on
+CONF
+        "$server" -t -c "$work/ftp.conf"
+        ;;
+    run)
+        IFS= read -r server < "$work/exe"
+        exec "$server" -n -c "$work/ftp.conf"
+        ;;
+    select)
+        IFS= read -r server < "$work/exe"
+        case "$3" in
+            active) next=proftpd.conf ;;
+            nepenthes) next=proftpd-nepenthes.conf ;;
+            restored) next=proftpd-normal.conf ;;
+            *) exit 2 ;;
+        esac
+        # Validate the candidate before replacing the current include.
+        cp -- "$assets/$next" "$work/candidate.conf"
+        sed 's@/profile\.conf"$@/candidate.conf"@' "$work/ftp.conf" > "$work/check.conf"
+        "$server" -t -c "$work/check.conf"
+        mv -f -- "$work/candidate.conf" "$work/profile.conf"
+        IFS= read -r pid < "$work/ftp.pid"
+        [[ $pid =~ ^[0-9]+$ && $pid -gt 1 ]]
+        kill -HUP "$pid"
+        ;;
+    stop)
+        if [[ -s $work/ftp.pid ]]; then
+            IFS= read -r pid < "$work/ftp.pid"
+            [[ $pid =~ ^[0-9]+$ && $pid -gt 1 ]]
+            kill -TERM "$pid"
+        fi
+        ;;
+    diagnostics)
+        if [[ -f $work/daemon.log ]]; then tail -40 "$work/daemon.log"; fi
+        ;;
+    clean) rm -rf -- "$work" ;;
+    *) exit 2 ;;
+esac
