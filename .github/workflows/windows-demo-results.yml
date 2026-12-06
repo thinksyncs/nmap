@@ -1,0 +1,54 @@
+name: Read the Windows inventory results
+
+on:
+  push:
+    branches: ['verify/windows-native-results']
+
+permissions:
+  actions: read
+
+jobs:
+  results:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Download the completed Windows Nginx inventory
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: windows-demo-stock-inventory
+          path: ${{ runner.temp }}/inventory
+          github-token: ${{ github.token }}
+          run-id: 47664337450
+      - name: Verify the original XML hashes and display service names
+        run: |
+          python3 -I -B - <<'PY'
+          from hashlib import sha256
+          import json
+          import os
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          path = Path(os.environ["RUNNER_TEMP"]) / "inventory"
+          report = json.loads((path / "inventory.json").read_text())
+          assert report["passed"] and report["nmap"] == "7.993"
+          assert report["ports"] == {"http": 38980, "https": 39443, "ssh": 38222}
+          values = ("name", "tunnel", "product", "version", "method", "conf")
+          for phase in ("normal", "active", "restored"):
+              evidence = report["phases"][phase]
+              xml = (path / f"{phase}.xml").read_bytes()
+              scan = ElementTree.fromstring(xml)
+              digest = sha256(xml).hexdigest()
+              assert digest == evidence["inventory"]["xml_sha256"]
+              host = scan.find("host")
+              assert host.find("address").get("addr") == "127.0.0.1"
+              output = {}
+              for name, port in report["ports"].items():
+                  service = host.find(f"ports/port[@portid='{port}']/service")
+                  expected = evidence["inventory"]["rows"][name]["service"]
+                  output[name] = {key: service.get(key) for key in values if service.get(key)}
+                  assert all(output[name].get(key) == expected.get(key) for key in values)
+              assert evidence["policy_errors"] == 0
+              summary = {"xml_sha256": digest, "rows": output,
+                         "application_before": evidence["before"], "application_after": evidence["after"]}
+              print(f"::notice title=Windows Nginx {phase}::{json.dumps(summary, separators=(',', ':'))}")
+          PY
