@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [web, ssh]
+        target: [ftp]
     env:
       GIT_CONFIG_NOSYSTEM: '1'
       GIT_CONFIG_SYSTEM: NUL

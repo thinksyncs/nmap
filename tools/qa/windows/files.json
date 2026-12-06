@@ -15,5 +15,12 @@
     "ssh.ps1",
     "observer.ps1",
     "ssh_probe.py"
+  ],
+  "ftp": [
+    "bootstrap.ps1",
+    "ftp.ps1",
+    "observer.ps1",
+    "ftp_cygwin.sh",
+    "ftp_windows.py"
   ]
 }
