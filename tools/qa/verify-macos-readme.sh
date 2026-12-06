@@ -20,7 +20,7 @@ export PIP_INDEX_URL=https://pypi.org/simple PIP_ONLY_BINARY=:all: PIP_KEYRING_P
 unset SSH_AUTH_SOCK SSH_AGENT_PID GIT_ASKPASS SSH_ASKPASS PYTHONPATH PYTHONHOME BASH_ENV \
   SSLKEYLOGFILE PIP_EXTRA_INDEX_URL PIP_FIND_LINKS PIP_TRUSTED_HOST PIP_TARGET PIP_USER
 export NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
-app_pid= adapter_pid= ssh_pid=
+app_pid= adapter_pid= ssh_pid= diagnostic_pid=
 checks="$scratch/checks.tsv"
 touch "$checks"
 step=prerequisites
@@ -28,7 +28,7 @@ record() { printf '%s\t%s\n' "$1" "$2" >> "$checks"; }
 finish() {
   rc=$?
   trap - EXIT HUP INT TERM
-  for pid in "$ssh_pid" "$adapter_pid" "$app_pid"; do
+  for pid in "$ssh_pid" "$adapter_pid" "$app_pid" "$diagnostic_pid"; do
     if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || :; wait "$pid" 2>/dev/null || :; fi
   done
   cd "$scratch"
@@ -50,6 +50,9 @@ if rc != "0":
         path = Path(filename)
         if path.is_file():
             record["diagnostics"][filename] = path.read_bytes()[-600:].decode("utf-8", "replace")
+diagnostic = Path("http-start-diagnostic.log")
+if diagnostic.is_file():
+    record["http_start_diagnostic"] = diagnostic.read_bytes()[-1000:].decode("utf-8", "replace")
 with open(target, "x", encoding="utf-8") as stream:
     json.dump(record, stream, ensure_ascii=False, indent=2)
     stream.write("\n")
@@ -64,13 +67,40 @@ set -E
 trap 'record failure_line "$LINENO"' ERR
 
 wait_for_log() {
-  pid=$1 log=$2 phrase=$3
-  for ((attempt = 0; attempt < 100; attempt++)); do
-    if ! kill -0 "$pid" 2>/dev/null; then cat "$log" >&2; return 1; fi
-    if grep -Fq "$phrase" "$log"; then return 0; fi
-    sleep 0.1
+  local pid=$1 log=$2 phrase=$3 start now
+  start=$(date +%s)
+  while kill -0 "$pid" 2>/dev/null; do
+    now=$(date +%s)
+    if grep -Fq -- "$phrase" "$log"; then
+      record "${step}_seconds" "$((now - start))"
+      return 0
+    fi
+    if [ "$step" = http_app_start ] && [ -z "$diagnostic_pid" ] && [ "$((now - start))" -ge 12 ]; then
+      # Use an ephemeral port to see where a second instance waits during startup.
+      python3 -u - >"$scratch/http-start-diagnostic.log" 2>&1 <<'PY' &
+import faulthandler
+import time
+faulthandler.dump_traceback_later(5, repeat=True)
+start = time.monotonic()
+from camouflage.reference_app import ReferenceServer
+with ReferenceServer(0, "basehttp"):
+    print("Constructed reference server in %.2f s" % (time.monotonic() - start))
+faulthandler.cancel_dump_traceback_later()
+PY
+      diagnostic_pid=$!
+    fi
+    if [ "$((now - start))" -ge 120 ]; then
+      record "${step}_timeout" "$((now - start))"
+      ps -p "$pid" -o stat=,etime=,comm= >&2 || :
+      return 1
+    fi
+    sleep 1
   done
-  echo "Timed out starting $step" >&2; return 1
+  local status=0
+  wait "$pid" || status=$?
+  record "${step}_process_exit" "$status"
+  cat "$log" >&2
+  return 1
 }
 python3 -c 'import sys, venv; sys.exit(0 if sys.version_info >= (3, 10) else "Need Python 3.10+")'
 for tool in curl make cc unzip shasum; do command -v "$tool" >/dev/null; done
