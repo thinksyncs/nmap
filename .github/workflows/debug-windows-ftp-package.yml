@@ -1,0 +1,51 @@
+name: Debug relocation of the packaged Windows FTP demo
+
+on:
+  push:
+    branches: ['verify/windows-native-results']
+    paths: ['.github/workflows/debug-windows-ftp-package.yml']
+
+permissions:
+  actions: read
+
+jobs:
+  ftp:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - name: Download the already built candidate
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: windows-demo-candidate
+          path: ${{ runner.temp }}/candidate
+          github-token: ${{ github.token }}
+          run-id: 47666706704
+      - name: Check the original package and install it at a Japanese path
+        shell: pwsh
+        run: |
+          $candidate = Join-Path $env:RUNNER_TEMP 'candidate'
+          $zip = Join-Path $candidate 'basehttp-demo-windows-x64.zip'
+          $expected = 'b8894d98fd6441cf0a7a3f2448bf1631a9f9efbd4093859ac543904307c8579e'
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) { throw 'Candidate checksum mismatch.' }
+          & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "$candidate/install.ps1" -InstallDirectory "$env:RUNNER_TEMP/QA Windows デモ"
+          exit $LASTEXITCODE
+      - name: Set up only the Cygwin runtime
+        uses: cygwin/cygwin-install-action@cbd7f4df4203f563b16dee7511c809e08742504a
+        with:
+          install-dir: ${{ runner.temp }}/cygwin-demo
+          add-to-path: 'false'
+          packages: openssl libcrypt2
+      - name: Test the packaged binary without compilation
+        shell: pwsh
+        run: |
+          $demo = Join-Path $env:RUNNER_TEMP 'QA Windows デモ'
+          $cygwin = Join-Path $env:RUNNER_TEMP 'cygwin-demo'
+          $log = & python.exe -I -B "$demo/ftp-demo/check.py" --cygwin-root $cygwin --self-test 2>&1 | Out-String
+          $status = $LASTEXITCODE
+          Write-Host $log
+          if ($status -ne 0) {
+            $detail = ($log -split '\r?\n' | Where-Object { $_ } | Select-Object -Last 18) -join ' / '
+            if ($detail.Length -gt 3000) { $detail = $detail.Substring($detail.Length - 3000) }
+            Write-Host "::error title=Installed FTP diagnostic::$($detail.Replace('%','%25'))"
+          }
+          exit $status
