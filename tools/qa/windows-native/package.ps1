@@ -29,7 +29,9 @@ try {
     }
     Copy-Item -LiteralPath (Join-Path $assets 'README-windows.md') -Destination (Join-Path $root 'README.md')
     Copy-Item -LiteralPath (Join-Path $assets 'README-windows-ja.md') -Destination (Join-Path $root 'README-ja.md')
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'lua_windows.c') -Destination $runtime
+    foreach ($name in 'lua_windows.c','lua_windows.manifest') {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $runtime
+    }
 
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
     $studio = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
@@ -47,7 +49,8 @@ try {
             '@echo off',
             ('call "' + $vcvars + '" >nul'),
             'if errorlevel 1 exit /b 1',
-            ('cl.exe /nologo /O2 /MT /D_CRT_SECURE_NO_WARNINGS /I. ' + ($sources.Name -join ' ') + ' /link /OUT:lua.exe'),
+            ('cl.exe /nologo /O2 /MT /D_CRT_SECURE_NO_WARNINGS /I. ' + ($sources.Name -join ' ') +
+                ' /link /OUT:lua.exe /MANIFEST:EMBED /MANIFESTINPUT:lua_windows.manifest'),
             'exit /b %errorlevel%'
         )
         Set-Content -LiteralPath 'build-lua.cmd' -Value $command -Encoding ascii

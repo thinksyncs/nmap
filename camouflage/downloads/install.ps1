@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [string]$InstallDirectory,
-    [string]$ArchivePath = (Join-Path $PSScriptRoot 'basehttp-demo-windows-x64.zip'),
+    [string]$ArchivePath,
     [switch]$WithSsh,
     [string]$Wheelhouse
 )
@@ -11,7 +11,14 @@ $ErrorActionPreference = 'Stop'
 $expected = '__ARCHIVE_SHA256__'
 
 function Get-FullFilesystemPath([string]$Path) {
-    $resolved = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+    $provider = $null
+    $drive = $null
+    $resolved = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
+        $Path, [ref]$provider, [ref]$drive
+    )
+    if ($provider.Name -ne 'FileSystem') {
+        throw "Use a filesystem path: $Path"
+    }
     [IO.Path]::GetFullPath($resolved)
 }
 
@@ -25,7 +32,7 @@ function Find-Python([int]$MinimumMinor) {
             Select-Object -First 1
         if ($command) {
             $arguments = $candidate.Prefix + @(
-                '-I', '-c', "import sys; sys.exit(sys.version_info[:2] < (3, $MinimumMinor))"
+                '-I', '-c', "import sys; sys.exit(sys.implementation.name != 'cpython' or sys.version_info[:2] < (3, $MinimumMinor))"
             )
             try {
                 & $command.Path @arguments 2>$null | Out-Null
@@ -81,6 +88,9 @@ if (-not $parent -or [IO.Path]::GetPathRoot($target) -eq $target) {
 if ([IO.File]::Exists($target) -or [IO.Directory]::Exists($target)) {
     throw "Installation path already exists: $target"
 }
+if (-not $ArchivePath) {
+    $ArchivePath = Join-Path $PSScriptRoot 'basehttp-demo-windows-x64.zip'
+}
 $sourceArchive = Get-FullFilesystemPath $ArchivePath
 if (-not [IO.File]::Exists($sourceArchive)) {
     throw "Windows demo ZIP was not found: $sourceArchive"
@@ -121,14 +131,21 @@ try {
         $requirements = Join-Path $target 'camouflage\requirements-ssh.txt'
         $pipArgs = @(
             '-I', '-m', 'pip', '--isolated', '--require-virtualenv', '--disable-pip-version-check',
-            '--no-input', 'install', '--only-binary=:all:', '-r', $requirements
+            '--no-input', '--no-cache-dir', 'install', '--only-binary=:all:', '-r', $requirements
         )
         if ($Wheelhouse) {
             $pipArgs += @('--no-index', '--find-links', $Wheelhouse)
         } else {
             $pipArgs += @('--index-url', 'https://pypi.org/simple')
         }
-        Invoke-Checked $venvPython $pipArgs 'SSH dependency installation'
+        # Disable pip configuration files, including global find-links.
+        $previousPipConfig = [Environment]::GetEnvironmentVariable('PIP_CONFIG_FILE', 'Process')
+        try {
+            [Environment]::SetEnvironmentVariable('PIP_CONFIG_FILE', 'nul', 'Process')
+            Invoke-Checked $venvPython $pipArgs 'SSH dependency installation'
+        } finally {
+            [Environment]::SetEnvironmentVariable('PIP_CONFIG_FILE', $previousPipConfig, 'Process')
+        }
         $ssh = Join-Path $target 'camouflage\ssh_service.py'
         Invoke-Checked $venvPython @('-E', '-s', '-B', $ssh, '--help') 'SSH demo self-test' | Out-Null
     }

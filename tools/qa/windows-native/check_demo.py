@@ -262,12 +262,18 @@ def version(lua):
     return {"version": value, "sha256": hashlib.sha256(lua.read_bytes()).hexdigest()}
 
 
-def driver_pass(lua, driver):
+def driver_records(lua, driver):
     response = subprocess.run([str(lua), "-E", str(driver)], input=b"GET /health HTTP/1.1\r\n",
                               capture_output=True, timeout=5, check=True)
     require(response.stdout == b"PASS\n" and not response.stderr,
             f"Unexpected Lua PASS bytes: {response.stdout[:40]!r}")
-    return {"pass": "LF", "stdout_bytes": len(response.stdout)}
+    reply = subprocess.run([str(lua), "-E", str(driver)], input=b"OPTIONS sip:test SIP/2.0\r\n",
+                           capture_output=True, timeout=5, check=True)
+    expected = (b"REPLY\nHTTP/1.0 200 OK\r\nAllow: OPTIONS, GET, HEAD, POST\r\n"
+                b"Content-Length: 0\r\nConnection: close\r\n\r\n")
+    require(reply.stdout == expected and not reply.stderr,
+            f"Unexpected Lua REPLY bytes: {reply.stdout[:40]!r}")
+    return {"pass": "LF", "pass_bytes": len(response.stdout), "reply_bytes": len(reply.stdout)}
 
 
 def policy_pass(adapter):
@@ -294,7 +300,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="service-demo-check-") as directory:
         work = Path(directory)
         check(checks, "lua_runtime", lambda: version(lua))
-        check(checks, "lua_driver", lambda: driver_pass(lua, application / "lua" / "decide.lua"))
+        check(checks, "lua_driver", lambda: driver_records(lua, application / "lua" / "decide.lua"))
         try:
             api = importlib.import_module("reference_app")
             proxy = importlib.import_module("adapter")
