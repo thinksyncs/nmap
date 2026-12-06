@@ -35,6 +35,22 @@ jobs:
           install-dir: ${{ runner.temp }}/cygwin-demo
           add-to-path: 'false'
           packages: openssl libcrypt2
+      - name: Verify the relocation fix from the exact branch commit
+        shell: pwsh
+        run: |
+          $commit = '182e1db68e42d009d2ed8b4bfc8f3d54570512cf'
+          $ftp = Join-Path $env:RUNNER_TEMP 'QA Windows デモ/ftp-demo'
+          $hashes = @{
+            'check.py' = '282f6af73df036ca018edfaf20ccf2e689cd7476598dd467c3c9ab6a607c8a58'
+            'foreground.sh' = 'e19f290c0f0256fee71beb953c43416e21ce87be96bbb073f22253ba94473463'
+          }
+          foreach ($file in $hashes.Keys) {
+            $destination = Join-Path $ftp $file
+            curl.exe -qfsSL --retry 2 --max-time 25 "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$commit/tools/qa/windows-ftp/$file" -o $destination
+            if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash -ne $hashes[$file]) {
+              throw "Unexpected relocation fix input: $file"
+            }
+          }
       - name: Test the packaged binary without compilation
         shell: pwsh
         run: |
