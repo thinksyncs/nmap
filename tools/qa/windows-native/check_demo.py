@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 import asyncssh
 from cryptography import x509
@@ -26,6 +27,9 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 
 HOST = "127.0.0.1"
+HTTP_PORT = 18080
+BACKEND_PORT = 18081
+HTTPS_PORT = 39443
 ORIGIN = "https://client.example.test"
 PAYLOAD = bytes(range(256)) * 16
 
@@ -177,6 +181,80 @@ async def https_application(backend, work):
         return result
 
 
+def wait_for_nginx(process, client, work):
+    deadline = time.monotonic() + 10
+    while process.poll() is None and time.monotonic() < deadline:
+        try:
+            with socket.create_connection((HOST, HTTPS_PORT), timeout=1) as raw:
+                with client.wrap_socket(raw, server_hostname=HOST):
+                    return
+        except ssl.SSLCertVerificationError:
+            raise
+        except OSError:
+            time.sleep(0.2)
+    detail = (work / "nginx-stdout.log").read_text(encoding="utf-8", errors="replace")
+    error_log = work / "logs" / "error.log"
+    if error_log.is_file():
+        detail += error_log.read_text(encoding="utf-8", errors="replace")
+    raise RuntimeError(f"Bundled Nginx did not start on {HTTPS_PORT}: {detail[-1000:]}")
+
+
+def stop_nginx(process, args, work):
+    if process.poll() is not None:
+        return False
+    try:
+        subprocess.run([*args, "-s", "quit"], cwd=work, capture_output=True, timeout=8, check=True)
+        process.wait(timeout=8)
+        return process.returncode == 0
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        if process.poll() is None:
+            subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                           capture_output=True, timeout=8, check=False)
+            process.wait(timeout=8)
+        return False
+
+
+def bundled_https_application(demo, work):
+    nginx = (demo / "nginx" / "nginx.exe").resolve(strict=True)
+    config = (demo / "nginx-windows.conf").read_bytes()
+    (work / "nginx-windows.conf").write_bytes(config)
+    (work / "logs").mkdir()
+    _, client = create_tls_contexts(work)
+
+    build = subprocess.run([str(nginx), "-V"], capture_output=True, text=True, timeout=10, check=True)
+    build_info = build.stdout + build.stderr
+    require("nginx/1.31.10" in build_info and "--with-stream_ssl_module" in build_info,
+            "Expected bundled Nginx 1.31.10 with stream TLS")
+    # Windows Nginx resolves paths relative to its current directory. Run from
+    # the canonical fixture directory to avoid short Windows path aliases.
+    args = [str(nginx), "-c", "nginx-windows.conf"]
+    valid = subprocess.run([*args, "-t"], cwd=work, capture_output=True, text=True, timeout=10)
+    require(valid.returncode == 0, f"Bundled Nginx configuration failed: {valid.stderr[-900:]}")
+    with (work / "nginx-stdout.log").open("wb") as log:
+        process = subprocess.Popen(args, cwd=work, stdout=log, stderr=log)
+        try:
+            wait_for_nginx(process, client, work)
+            result = web_application(HTTPS_PORT, client)
+            result["hostname_error"] = reject_wrong_tls_name(HTTPS_PORT, client)
+            try:
+                request(HTTPS_PORT, "GET", "/health", tls=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT))
+            except ssl.SSLCertVerificationError as exc:
+                result["untrusted_ca_error"] = exc.verify_code
+            else:
+                raise RuntimeError("HTTPS client accepted an untrusted certificate")
+        finally:
+            graceful = stop_nginx(process, args, work)
+    require(graceful, "Bundled Nginx did not shut down using its documented quit command")
+    result.update(
+        verify_private_ca=True, nginx=build_info.splitlines()[0],
+        nginx_sha256=hashlib.sha256(nginx.read_bytes()).hexdigest(),
+        config_sha256=hashlib.sha256(config).hexdigest(),
+        http_after_https_bytes=web_application(HTTP_PORT)["bytes"],
+        nginx_graceful_shutdown=True,
+    )
+    return result
+
+
 async def check_ssh_phase(api, host, client, wrong, directory, mode, payload, previous):
     async with await api.start_service(0, host, client.convert_to_public(), directory, mode) as listener:
         port = listener.get_port()
@@ -289,33 +367,42 @@ def main():
     parser.add_argument("--demo", required=True, type=Path)
     parser.add_argument("--lua", required=True, type=Path)
     parser.add_argument("--report", required=True, type=Path)
+    parser.add_argument("--bundled-nginx", action="store_true",
+                        help="check the installed Windows Nginx and the shipped TLS configuration")
     args = parser.parse_args()
 
-    application = args.demo.resolve() / "camouflage"
+    demo = args.demo.resolve()
+    application = demo / "camouflage"
     sys.path.insert(0, str(application))
     lua = args.lua.resolve()
     results = {"platform": platform.platform(), "python": platform.python_version(),
                "asyncssh": asyncssh.__version__, "protocols": {}}
     checks = results["protocols"]
-    with tempfile.TemporaryDirectory(prefix="service-demo-check-") as directory:
-        work = Path(directory)
+    args.report.parent.mkdir(parents=True, exist_ok=True)
+    scratch = args.report.parent.resolve() if args.bundled_nginx else None
+    with tempfile.TemporaryDirectory(prefix="service-demo-check-", dir=scratch) as directory:
+        work = Path(directory).resolve()
         check(checks, "lua_runtime", lambda: version(lua))
         check(checks, "lua_driver", lambda: driver_records(lua, application / "lua" / "decide.lua"))
         try:
             api = importlib.import_module("reference_app")
             proxy = importlib.import_module("adapter")
-            with serve(api.ReferenceServer(port=0, presentation="basehttp")) as backend:
-                adapter = proxy.AdapterServer(listen_port=0, backend_port=backend, lua=lua, mode="dionaea-sip")
+            backend_port = BACKEND_PORT if args.bundled_nginx else 0
+            http_port = HTTP_PORT if args.bundled_nginx else 0
+            with serve(api.ReferenceServer(port=backend_port, presentation="basehttp")) as backend:
+                adapter = proxy.AdapterServer(listen_port=http_port, backend_port=backend, lua=lua, mode="dionaea-sip")
                 with serve(adapter) as frontend:
                     check(checks, "lua_pass", lambda: policy_pass(adapter))
                     check(checks, "http", lambda: web_application(frontend))
-                    check(checks, "https", lambda: asyncio.run(https_application(frontend, work)))
+                    if args.bundled_nginx:
+                        check(checks, "https", lambda: bundled_https_application(demo, work))
+                    else:
+                        check(checks, "https", lambda: asyncio.run(https_application(frontend, work)))
         except Exception as exc:
             checks["web_setup"] = {"passed": False, "error": f"{type(exc).__name__}: {exc}"}
             notice("web_setup", checks["web_setup"])
         check(checks, "ssh_sftp", lambda: asyncio.run(ssh_application(work)))
     results["passed"] = all(record["passed"] for record in checks.values())
-    args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
     return 0 if results["passed"] else 1
 

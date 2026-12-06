@@ -7,7 +7,7 @@ export PATH=/usr/bin:/bin LC_ALL=C
 action=$1
 assets=$(cygpath -au -- "$2")
 
-if [[ $action == build ]]; then
+if [[ $action == build || $action == use ]]; then
     work=$(mktemp -d /tmp/proftpd-windows.XXXXXXXX)
     printf '%s\n' "$work" > "$assets/work.path"
 else
@@ -15,6 +15,14 @@ else
     [[ $work =~ ^/tmp/proftpd-windows\.[A-Za-z0-9]{8}$ && -d $work && ! -L $work ]]
 fi
 export HOME="$work/home"
+
+set_server() {
+    local version
+    version=$("$1" -v)
+    [[ $version == 'ProFTPD Version 1.3.9f' ]]
+    printf '%s\n' "$version" > "$assets/version"
+    printf '%s\n' "$1" > "$work/exe"
+}
 
 case "$action" in
     build)
@@ -30,11 +38,19 @@ case "$action" in
             tail -45 "$assets/build.log" >&2
             exit 1
         fi
-        server="$PWD/proftpd.exe"
-        version=$("$server" -v)
-        [[ $version == 'ProFTPD Version 1.3.9f' ]]
-        printf '%s\n' "$version" > "$assets/version"
-        printf '%s\n' "$server" > "$work/exe"
+        set_server "$PWD/proftpd.exe"
+        ;;
+    use)
+        install -d "$work"/{files,state,home}
+        server=$(cygpath -au -- "$3")
+        [[ -f $server && ! -L $server ]]
+        set_server "$server"
+        ;;
+    export)
+        IFS= read -r server < "$work/exe"
+        cp -- "$server" "$assets/proftpd.exe"
+        # cygcheck lists only the dependencies of this executable.
+        cygcheck "$(cygpath -aw -- "$server")" > "$assets/runtime-dependencies.txt"
         ;;
     prepare)
         port=$3

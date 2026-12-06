@@ -5,18 +5,20 @@ on:
     paths:
       - 'camouflage/**'
       - 'tools/qa/windows-native/**'
+      - 'tools/qa/windows-ftp/**'
       - '.github/workflows/windows-demo.yml'
   workflow_dispatch:
 
 permissions: {}
 
 jobs:
-  native:
-    name: Windows Server 2022 x64
+  build:
+    name: Build the Windows candidate
     runs-on: windows-2022
-    timeout-minutes: 12
-    env:
-      DEMO_DIRECTORY_NAME: 'QA Windows デモ'
+    timeout-minutes: 16
+    outputs:
+      archive: ${{ steps.package.outputs.archive }}
+      installer: ${{ steps.package.outputs.installer }}
     steps:
       - name: Retrieve source for this commit
         shell: pwsh
@@ -26,66 +28,176 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           tar.exe -xzf $source --strip-components 1
           exit $LASTEXITCODE
-      - name: Build Windows Lua and assemble the demo
+      - name: Set up Cygwin build tools
+        uses: cygwin/cygwin-install-action@cbd7f4df4203f563b16dee7511c809e08742504a
+        with:
+          install-dir: ${{ runner.temp }}/cygwin-demo
+          add-to-path: 'false'
+          packages: gcc-core make libcrypt-devel openssl
+      - name: Build and stage ProFTPD and its corresponding source
         shell: pwsh
         run: |
-          & ./tools/qa/windows-native/package.ps1 -OutputDirectory "$env:RUNNER_TEMP/demo-bundle"
-      - name: Install from the bundle using Windows PowerShell
+          python.exe -I -B tools/qa/windows-ftp/check.py --cygwin-root "$env:RUNNER_TEMP/cygwin-demo" --build-payload "$env:RUNNER_TEMP/ftp-payload"
+          exit $LASTEXITCODE
+      - name: Assemble the Windows ZIP and record its hashes
+        id: package
+        shell: pwsh
+        run: |
+          $bundle = Join-Path $env:RUNNER_TEMP 'demo-bundle'
+          & ./tools/qa/windows-native/package.ps1 -OutputDirectory $bundle -FtpPayload "$env:RUNNER_TEMP/ftp-payload"
+          "archive=$((Get-FileHash -LiteralPath "$bundle/basehttp-demo-windows-x64.zip" -Algorithm SHA256).Hash.ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "installer=$((Get-FileHash -LiteralPath "$bundle/install.ps1" -Algorithm SHA256).Hash.ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+      - name: Preserve the build candidate for clean Windows runners
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-demo-candidate
+          path: ${{ runner.temp }}/demo-bundle/
+          if-no-files-found: error
+          retention-days: 3
+
+  verify:
+    needs: build
+    name: Install and verify on ${{ matrix.image }}
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [windows-2022, windows-2025]
+    env:
+      DEMO_DIRECTORY_NAME: 'QA Windows デモ'
+      ARCHIVE_SHA256: ${{ needs.build.outputs.archive }}
+      INSTALLER_SHA256: ${{ needs.build.outputs.installer }}
+    steps:
+      - name: Download the Windows candidate
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: windows-demo-candidate
+          path: ${{ runner.temp }}/demo-bundle
+      - name: Verify the candidate hashes and the Windows host
+        shell: pwsh
+        run: |
+          $bundle = Join-Path $env:RUNNER_TEMP 'demo-bundle'
+          if ((Get-FileHash -LiteralPath "$bundle/basehttp-demo-windows-x64.zip" -Algorithm SHA256).Hash -ne $env:ARCHIVE_SHA256 -or
+              (Get-FileHash -LiteralPath "$bundle/install.ps1" -Algorithm SHA256).Hash -ne $env:INSTALLER_SHA256) {
+            throw 'The candidate differs from the build outputs.'
+          }
+          $hostOS = Get-CimInstance Win32_OperatingSystem
+          Write-Host "::notice title=Windows host::$($hostOS.Caption) $($hostOS.Version) $($hostOS.OSArchitecture)"
+          Write-Host "::notice title=Candidate ZIP SHA-256::$env:ARCHIVE_SHA256"
+      - name: Install from a clean directory using Windows PowerShell
         shell: pwsh
         run: |
           $installer = Join-Path $env:RUNNER_TEMP 'demo-bundle/install.ps1'
           $destination = Join-Path $env:RUNNER_TEMP $env:DEMO_DIRECTORY_NAME
-          $output = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $installer -WithSsh -InstallDirectory $destination 2>&1 | Out-String
+          $output = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File $installer -WithSsh -InstallDirectory $destination 2>&1 | Out-String
           $status = $LASTEXITCODE
           Write-Host $output
           if ($status -ne 0) {
             $detail = ($output.Trim() -split '\r?\n' | Select-Object -Last 15) -join ' / '
-            $detail = $detail.Replace('%','%25').Replace("`r",'%0D').Replace("`n",'%0A')
+            $detail = $detail.Replace('%','%25').Replace([string][char]13,'%0D').Replace([string][char]10,'%0A')
             Write-Host "::error title=Windows installer::$detail"
           }
           exit $status
-      - name: Reject a mismatched bundle and protect an existing installation
+      - name: Check default install, checksum protection and rollback
         shell: pwsh
         run: |
           $installer = Join-Path $env:RUNNER_TEMP 'demo-bundle/install.ps1'
+          $basic = Join-Path $env:RUNNER_TEMP 'QA Windows default'
+          & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File $installer -InstallDirectory $basic
+          if ($LASTEXITCODE -ne 0 -or (Test-Path -LiteralPath "$basic/.ssh-venv") -or
+              !(Test-Path -LiteralPath "$basic/liblua/lua.exe" -PathType Leaf)) {
+            throw 'Default installation failed.'
+          }
+
           $wrong = Join-Path $env:RUNNER_TEMP 'mismatched-demo.zip'
           $reject = Join-Path $env:RUNNER_TEMP 'Rejected Windows demo'
           Set-Content -LiteralPath $wrong -Value 'mismatched archive'
-          $output = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $installer -ArchivePath $wrong -InstallDirectory $reject 2>&1 | Out-String
+          $output = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File $installer -ArchivePath $wrong -InstallDirectory $reject 2>&1 | Out-String
           if ($LASTEXITCODE -eq 0 -or $output -notmatch 'checksum does not match' -or (Test-Path -LiteralPath $reject)) {
             throw "Unexpected result from a mismatched archive: $output"
           }
-          $existing = Join-Path $env:RUNNER_TEMP $env:DEMO_DIRECTORY_NAME
-          $lua = Join-Path $existing 'liblua/lua.exe'
+
+          $lua = Join-Path $basic 'liblua/lua.exe'
           $before = (Get-FileHash -LiteralPath $lua).Hash
-          $output = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $installer -InstallDirectory $existing 2>&1 | Out-String
-          if ($LASTEXITCODE -eq 0 -or $output -notmatch 'Installation path already exists' -or (Get-FileHash -LiteralPath $lua).Hash -ne $before) {
+          $output = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File $installer -InstallDirectory $basic 2>&1 | Out-String
+          if ($LASTEXITCODE -eq 0 -or $output -notmatch 'Installation path already exists' -or
+              (Get-FileHash -LiteralPath $lua).Hash -ne $before) {
             throw "Unexpected result when reusing an installed directory: $output"
           }
+
+          $empty = Join-Path $env:RUNNER_TEMP 'empty wheelhouse'
+          $failed = Join-Path $env:RUNNER_TEMP 'Failed Windows demo'
+          New-Item -ItemType Directory -Path $empty | Out-Null
+          $output = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File $installer -WithSsh -Wheelhouse $empty -InstallDirectory $failed 2>&1 | Out-String
+          $status = $LASTEXITCODE
+          $leftover = Get-ChildItem -LiteralPath $env:RUNNER_TEMP -Filter '.basehttp-install-*' -Force
+          if ($status -eq 0 -or $output -notmatch 'SSH dependency installation' -or
+              (Test-Path -LiteralPath $failed) -or $leftover) {
+            throw "Unexpected result when dependencies are unavailable: $output"
+          }
+          Write-Host '::notice title=Installer resilience::Default install, checksum, existing directory and rollback passed'
           exit 0
-      - name: Check HTTP, HTTPS and SSH file transfer on Windows
+      - name: Check installed HTTP, included Nginx HTTPS, SSH and SFTP
         shell: pwsh
         run: |
           $demo = Join-Path $env:RUNNER_TEMP $env:DEMO_DIRECTORY_NAME
           $python = Join-Path $demo '.ssh-venv/Scripts/python.exe'
           $report = Join-Path $env:RUNNER_TEMP 'windows-demo-result.json'
-          & $python -I -B tools/qa/windows-native/check_demo.py --demo $demo --lua "$demo/liblua/lua.exe" --report $report
+          & $python -I -B "$demo/camouflage/tests/check_windows_demo.py" --demo $demo --lua "$demo/liblua/lua.exe" --report $report --bundled-nginx
           $status = $LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report }
           exit $status
-      - name: Check the SSH and SFTP regression suite
+      - name: Check the installed SSH and SFTP regression suite
         shell: pwsh
         run: |
           $demo = Join-Path $env:RUNNER_TEMP $env:DEMO_DIRECTORY_NAME
+          Set-Location -LiteralPath $demo
           & "$demo/.ssh-venv/Scripts/python.exe" -B -m unittest discover -s camouflage/tests -p test_ssh_service.py -v
           exit $LASTEXITCODE
-      - name: Preserve the test report
+      - name: Set up the Cygwin runtime for FTP
+        uses: cygwin/cygwin-install-action@cbd7f4df4203f563b16dee7511c809e08742504a
+        with:
+          install-dir: ${{ runner.temp }}/cygwin-demo
+          add-to-path: 'false'
+          packages: openssl libcrypt2
+      - name: Verify installed ProFTPD without rebuilding
+        shell: pwsh
+        run: |
+          $cygwin = Join-Path $env:RUNNER_TEMP 'cygwin-demo'
+          foreach ($tool in 'gcc.exe','make.exe') {
+            if (Test-Path -LiteralPath (Join-Path $cygwin "bin/$tool")) { throw "Build tool present on the FTP runtime: $tool" }
+          }
+          $demo = Join-Path $env:RUNNER_TEMP $env:DEMO_DIRECTORY_NAME
+          & "$demo/.ssh-venv/Scripts/python.exe" -I -B "$demo/ftp-demo/check.py" --cygwin-root $cygwin --self-test
+          exit $LASTEXITCODE
+      - name: Preserve the installed web and SSH test report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: windows-demo-test-result
+          name: windows-demo-result-${{ matrix.image }}
           path: ${{ runner.temp }}/windows-demo-result.json
           if-no-files-found: warn
+
+  publish:
+    name: Publish the tested Windows x64 bundle
+    needs: [build, verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Download the same tested candidate
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: windows-demo-candidate
+          path: ${{ runner.temp }}/demo-bundle
+      - name: Verify the candidate hashes before release
+        working-directory: ${{ runner.temp }}/demo-bundle
+        env:
+          ARCHIVE_SHA256: ${{ needs.build.outputs.archive }}
+          INSTALLER_SHA256: ${{ needs.build.outputs.installer }}
+        run: |
+          printf '%s  %s\n' "$ARCHIVE_SHA256" basehttp-demo-windows-x64.zip "$INSTALLER_SHA256" install.ps1 | sha256sum --check
+          printf '::notice title=Published ZIP SHA-256::%s\n' "$ARCHIVE_SHA256"
       - name: Publish the verified Windows bundle
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

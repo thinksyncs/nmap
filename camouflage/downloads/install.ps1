@@ -115,6 +115,26 @@ try {
     }
     [IO.Compression.ZipFile]::ExtractToDirectory($archive, $stage)
     $demo = Join-Path $stage 'basehttp-demo'
+    $requiredFiles = @(
+        'README.md', 'README-ja.md',
+        'camouflage/reference_app.py', 'camouflage/adapter.py',
+        'camouflage/lua/decide.lua', 'camouflage/lua/dionaea_sip.lua',
+        'camouflage/tests/test_profile.lua', 'liblua/lua.exe',
+        'nginx/nginx.exe', 'nginx-windows.conf',
+        'ftp-demo/bin/proftpd.exe', 'ftp-demo/check.py', 'ftp-demo/foreground.sh',
+        'ftp-demo/proftpd.conf', 'ftp-demo/proftpd-normal.conf', 'ftp-demo/proftpd-nepenthes.conf'
+    )
+    if ($WithSsh) {
+        $requiredFiles += @(
+            'camouflage/requirements-ssh.txt', 'camouflage/ssh_service.py',
+            'camouflage/windows_sample.py'
+        )
+    }
+    foreach ($file in $requiredFiles) {
+        if (-not [IO.File]::Exists((Join-Path $demo $file))) {
+            throw "The Windows demo ZIP is missing $file."
+        }
+    }
     $lua = Join-Path $demo 'liblua\lua.exe'
     $profile = Join-Path $demo 'camouflage\tests\test_profile.lua'
     Invoke-Checked $lua @('-E', $profile) 'Lua profile self-test'
@@ -171,3 +191,4 @@ Write-Host "Lua executable: $(Join-Path $target 'liblua\lua.exe')"
 if ($WithSsh) {
     Write-Host "SSH Python executable: $venvPython"
 }
+Write-Host "Setup and launch instructions: $(Join-Path $target 'README.md')"

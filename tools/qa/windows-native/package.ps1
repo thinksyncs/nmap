@@ -1,6 +1,8 @@
 param(
     [Parameter(Mandatory)]
-    [string] $OutputDirectory
+    [string] $OutputDirectory,
+    [Parameter(Mandatory)]
+    [string] $FtpPayload
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
@@ -27,9 +29,32 @@ try {
     foreach ($file in $files) {
         Copy-Item -LiteralPath (Join-Path $repo "camouflage/$file") -Destination (Join-Path $root "camouflage/$file")
     }
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'check_demo.py') -Destination (Join-Path $root 'camouflage/tests/check_windows_demo.py')
     Copy-Item -LiteralPath (Join-Path $assets 'README-windows.md') -Destination (Join-Path $root 'README.md')
     Copy-Item -LiteralPath (Join-Path $assets 'README-windows-ja.md') -Destination (Join-Path $root 'README-ja.md')
     Copy-Item -LiteralPath (Join-Path $assets 'nginx-windows.conf') -Destination $root
+
+    $nginx = Join-Path $work 'nginx.zip'
+    $nginxDigest = 'f1ce5ab677b51bff3f40be1a696b7aa8c959897d8148ed824faee8f0a3a3a22a'
+    $nginxUrl = 'https://github.com/nginx/nginx/releases/download/release-1.31.10/nginx-1.31.10.zip'
+    & curl.exe -qfsSL --retry 2 --max-time 60 $nginxUrl -o $nginx
+    if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $nginx -Algorithm SHA256).Hash -ne $nginxDigest) {
+        throw 'The official Windows Nginx archive could not be verified.'
+    }
+    Expand-Archive -LiteralPath $nginx -DestinationPath $work
+    $nginxFiles = Join-Path $work 'nginx-1.31.10'
+    if (!(Test-Path -LiteralPath (Join-Path $nginxFiles 'nginx.exe') -PathType Leaf) -or
+        !(Test-Path -LiteralPath (Join-Path $nginxFiles 'docs/LICENSE') -PathType Leaf)) {
+        throw 'The Windows Nginx distribution is incomplete.'
+    }
+    Move-Item -LiteralPath $nginxFiles -Destination (Join-Path $root 'nginx')
+
+    $ftp = (Resolve-Path -LiteralPath $FtpPayload).Path
+    if (!(Test-Path -LiteralPath (Join-Path $ftp 'bin/proftpd.exe') -PathType Leaf)) {
+        throw 'The Cygwin ProFTPD payload has not been built.'
+    }
+    Copy-Item -LiteralPath $ftp -Recurse -Destination (Join-Path $root 'ftp-demo')
+
     foreach ($name in 'lua_windows.c','lua_windows.manifest') {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $runtime
     }
