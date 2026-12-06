@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [wsl]
+        target: [web]
     env:
       GIT_CONFIG_NOSYSTEM: '1'
       GIT_CONFIG_SYSTEM: NUL
@@ -76,5 +76,8 @@ jobs:
             ${{ runner.temp }}/windows-ssh/*.xml
             ${{ runner.temp }}/windows-ssh/summary.json
             ${{ runner.temp }}/windows-web-nmap.xml
+            ${{ runner.temp }}/windows-web-nmap-*.xml
+            ${{ runner.temp }}/ftp-windows-*/*.xml
+            ${{ runner.temp }}/ftp-windows-*/application.tsv
           if-no-files-found: ignore
           retention-days: 30

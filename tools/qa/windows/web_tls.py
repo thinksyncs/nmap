@@ -38,7 +38,10 @@ async def relay(client, encrypted):
 async def main():
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(Path(sys.argv[1]), Path(sys.argv[2]))
-    async with await asyncio.start_server(relay, "127.0.0.1", 18443, ssl=context,
+    port = int(sys.argv[3]) if len(sys.argv) > 3 else 18443
+    if port not in (443, 18443):
+        raise ValueError("Unexpected test port")
+    async with await asyncio.start_server(relay, "127.0.0.1", port, ssl=context,
                                           ssl_handshake_timeout=5) as server:
         print("TLS loopback listener ready", flush=True)
         await server.serve_forever()
