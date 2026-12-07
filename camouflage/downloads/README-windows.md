@@ -4,9 +4,9 @@ The demos listen on `127.0.0.1`. Use Windows PowerShell 5.1 or PowerShell 7 and 
 
 ## Install
 
-Sign in to GitHub, open a successful **Windows demo** workflow run, and download the `basehttp-demo-windows-x64` artifact. Extract the outer archive so that `install.ps1` and `basehttp-demo-windows-x64.zip` are in the same folder. [Windows demo workflow](https://github.com/thinksyncs/nmap/actions/workflows/windows-demo.yml)
+Download the Windows release bundle and extract it so that `install.ps1` and `basehttp-demo-windows-x64.zip` are in the same folder. [Windows x64 ZIP](https://github.com/thinksyncs/nmap/releases/download/windows-demo/basehttp-demo-windows-x64-bundle.zip)
 
-Open PowerShell in that folder. Unblock the downloaded installer after checking that it came from the workflow above. The installer checks the ZIP's SHA-256. Use `-WithSsh` to install the SSH dependencies. The examples use the default `%LOCALAPPDATA%\basehttp-demo` folder. If you choose another folder with `-InstallDirectory`, use its path in the commands below.
+Open PowerShell in that folder and unblock the installer. The installer checks the demo ZIP's SHA-256. Use `-WithSsh` to install the SSH dependencies. The examples use the default `%LOCALAPPDATA%\basehttp-demo` folder. If you choose another folder with `-InstallDirectory`, use its path in the commands below.
 
 ```powershell
 Unblock-File -LiteralPath .\install.ps1

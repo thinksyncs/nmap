@@ -4,9 +4,9 @@
 
 ## インストール
 
-GitHub にサインインし、成功した **Windows demo** の実行から `basehttp-demo-windows-x64` をダウンロードします。外側の ZIP を展開して、`install.ps1` と `basehttp-demo-windows-x64.zip` を同じフォルダーに置きます。[Windows デモの実行一覧](https://github.com/thinksyncs/nmap/actions/workflows/windows-demo.yml)
+Windows 版の配布 ZIP をダウンロードして展開します。`install.ps1` と `basehttp-demo-windows-x64.zip` は同じフォルダーに置きます。[Windows x64 版 ZIP](https://github.com/thinksyncs/nmap/releases/download/windows-demo/basehttp-demo-windows-x64-bundle.zip)
 
-そのフォルダーで PowerShell を開きます。上記のワークフローから取得したことを確認してから、インストーラーのブロックを解除してください。インストーラーは ZIP の SHA-256 を照合します。SSH の依存パッケージも入れるには `-WithSsh` を付けます。以下の例では既定の `%LOCALAPPDATA%\basehttp-demo` を使います。`-InstallDirectory` で別のフォルダーを指定した場合は、そのパスに読み替えてください。
+そのフォルダーで PowerShell を開き、インストーラーのブロックを解除します。インストーラーはデモ ZIP の SHA-256 を照合します。SSH の依存パッケージも入れるには `-WithSsh` を付けます。以下の例では既定の `%LOCALAPPDATA%\basehttp-demo` を使います。`-InstallDirectory` で別のフォルダーを指定した場合は、そのパスに読み替えてください。
 
 ```powershell
 Unblock-File -LiteralPath .\install.ps1
