@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+if [ "$1" = triggered ] || [ "$1" = configure ]; then
+    if ! /usr/lib/service-camouflage/openssh/refresh-listeners --reload; then
+        echo "Check enrolled listeners with /usr/lib/service-camouflage/openssh/refresh-listeners --check, correct any errors and rerun with --reload." >&2
+    fi
+fi
+exit 0

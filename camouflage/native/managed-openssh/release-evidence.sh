@@ -19,25 +19,37 @@ mkdir "$stage/evidence"
 receipts=$stage/evidence
 for component in client server; do
     package=service-camouflage-openssh-$component
-    deb=${package}_1.0.0-1_amd64.deb
+    deb=${package}_1.1.0-1_amd64.deb
     [[ $(dpkg-deb -f "$packages/$deb" Package) == "$package" ]]
-    [[ $(dpkg-deb -f "$packages/$deb" Version) == 1.0.0-1 ]]
+    [[ $(dpkg-deb -f "$packages/$deb" Version) == 1.1.0-1 ]]
     [[ $(dpkg-deb -f "$packages/$deb" Architecture) == amd64 ]]
     dpkg-deb -x "$packages/$deb" "$stage/$component"
     binary=ssh-managed
     [[ $component == client ]] || binary=sshd-session-managed
-    installed=$stage/$component/usr/lib/service-camouflage/openssh/$binary
+    bin_dir=$stage/$component/usr/lib/service-camouflage/openssh
+    installed=$bin_dir/qualified/$binary
     [[ -f $installed && ! -L $installed && -x $installed ]]
     cmp -- "$work/pair/$binary" "$installed"
+    [[ -f $bin_dir/$binary && ! -L $bin_dir/$binary && -x $bin_dir/$binary ]]
+    (cd "$bin_dir" && sha256sum "$binary") >> "$receipts/selectors.sha256"
     if [[ $component == client ]]; then
-        # Check the public command actually resolves to the tested client.
+        # Existing client jobs must enter through the compatibility check.
         link=$(readlink "$stage/client/usr/bin/ssh-managed")
         if [[ $link == /* ]]; then
             resolved=$(realpath -e -- "$stage/client$link")
         else
             resolved=$(realpath -e -- "$stage/client/usr/bin/$link")
         fi
-        [[ $resolved == "$installed" ]]
+        [[ $resolved == "$bin_dir/$binary" ]]
+    else
+        dpkg-deb --control "$packages/$deb" "$stage/server-control"
+        [[ -x $stage/server-control/postinst && -x $bin_dir/reload-listener ]]
+        cmp -- "$here/server-postinst" "$stage/server-control/postinst"
+        cmp -- "$here/server-triggers" "$stage/server-control/triggers"
+        [[ -x $bin_dir/refresh-listeners ]]
+        cmp -- "$here/refresh-listeners" "$bin_dir/refresh-listeners"
+        (cd "$bin_dir" && sha256sum reload-listener refresh-listeners) > "$receipts/reload.sha256"
+        (cd "$stage/server-control" && sha256sum postinst triggers) >> "$receipts/reload.sha256"
     fi
     dpkg-deb -f "$packages/$deb" > "$receipts/$package.control"
     (cd "$packages" && sha256sum "$deb") >> "$receipts/packages.sha256"

@@ -1,0 +1,61 @@
+#!/bin/bash
+# Re-exec registered dedicated listeners after dpkg has unpacked Debian's sshd.
+set -u
+export LC_ALL=C
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+case ${1-} in --check|--reload) mode=$1 ;; *) echo "Usage: $0 --check|--reload" >&2; exit 2 ;; esac
+[[ $# == 1 && $EUID == 0 ]] || { echo 'Run as root.' >&2; exit 2; }
+list=/etc/service-camouflage/managed-sshd-listeners
+worker=/usr/lib/service-camouflage/openssh/sshd-session-managed
+helper=/usr/lib/service-camouflage/openssh/reload-listener
+
+# Ensure the file and every component that controls replacement are root-owned.
+# Reject symlinks and group/world-writable components before trusting the data.
+trusted() {
+    local path=$1 owner bits
+    [[ -f $path && $(realpath -e -- "$path") == "$path" ]] || return 1
+    while [[ $path != / ]]; do
+        read -r owner bits < <(stat -c '%u %a' -- "$path") || return 1
+        (( owner == 0 && (8#$bits & 0022) == 0 )) || return 1
+        path=${path%/*}
+        [[ -n $path ]] || path=/
+    done
+}
+
+if [[ ! -e $list && ! -L $list ]]; then
+    if [[ $mode == --check ]]; then echo "No enrolled dedicated listeners in $list." >&2; exit 1; fi
+    exit 0
+fi
+trusted "$list" || { echo "Unsafe enrollment list: $list" >&2; exit 1; }
+
+refresh() {
+    local config=$1 settings path pid actual
+    if [[ $config != /etc/* || $config == /etc/ssh/sshd_config ]] || ! trusted "$config"; then
+        echo "Expected a dedicated, root-owned canonical config path under /etc: $config" >&2; return 1
+    fi
+    /usr/sbin/sshd -t -f "$config" || return 1
+    settings=$(/usr/sbin/sshd -T -f "$config") || return 1
+    # Debian 10.0 prints lowercase names, while 10.6 preserves their case.
+    actual=$(sed -n 's/^sshdsessionpath //Ip' <<<"$settings")
+    path=$(sed -n 's/^pidfile //Ip' <<<"$settings")
+    if [[ $actual != "$worker" || $path != /run/* || $path == /run/sshd.pid ]]; then
+        echo "$config: expected the managed SshdSessionPath and a dedicated PidFile under /run." >&2; return 1
+    fi
+    if [[ ! -e $path && ! -L $path ]]; then
+        echo "$config: no $path. A stopped listener stays stopped." >&2
+        [[ $mode == --reload ]]; return
+    fi
+    if ! trusted "$path" || ! IFS= read -r pid < "$path" || [[ ! $pid =~ ^[1-9][0-9]*$ ]]; then
+        echo "$config: invalid or unsafe PidFile $path." >&2; return 1
+    fi
+    "$helper" "$mode" "$config" "$pid"
+}
+status=0
+entries=0
+while IFS= read -r config || [[ -n $config ]]; do
+    [[ -n $config && $config != \#* ]] || continue
+    ((entries+=1))
+    refresh "$config" || status=1
+done < "$list"
+if [[ $mode == --check && $entries == 0 ]]; then echo "$list: empty enrollment list." >&2; exit 1; fi
+exit "$status"

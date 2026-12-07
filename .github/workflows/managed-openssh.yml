@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [master, feat/native-service-package]
+    tags: [managed-openssh-v1.1.0]
     paths:
       - '.github/workflows/managed-openssh.yml'
       - 'camouflage/native/managed-openssh/**'
@@ -21,6 +22,8 @@ concurrency:
 jobs:
   packages:
     runs-on: ubuntu-24.04
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
     container: debian:trixie-slim
     timeout-minutes: 75
     defaults:
@@ -87,21 +90,31 @@ jobs:
       - name: Package and verify the exact tested executables
         run: |
           bash camouflage/native/managed-openssh/package.sh "$WORK" "$OUT" 2>&1 | tee "$LOGS/packages.log"
-          bash camouflage/native/managed-openssh/release-evidence.sh "$WORK" "$OUT" "$OUT/managed-openssh-evidence-1.0.0.zip" \
+          bash camouflage/native/managed-openssh/release-evidence.sh "$WORK" "$OUT" "$OUT/managed-openssh-evidence-1.1.0.zip" \
             2>&1 | tee "$LOGS/evidence.log"
+
+      - name: Migrate a running 1.0 installation and upgrade Debian OpenSSH
+        run: |
+          printf '%s\n' 'deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://deb.debian.org/debian trixie-backports main' \
+            > /etc/apt/sources.list.d/managed-upgrade-test.list
+          apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=3 update
+          bash camouflage/native/managed-openssh/test-installed-upgrade.sh "$OUT" 2>&1 | tee "$LOGS/installed-upgrade.log"
+          cp "$LOGS/installed-upgrade.log" "$OUT/installed-upgrade.log"
           cd "$OUT"
-          sha256sum service-camouflage-openssh-client_1.0.0-1_amd64.deb \
-            service-camouflage-openssh-server_1.0.0-1_amd64.deb managed-openssh-evidence-1.0.0.zip > SHA256SUMS
+          sha256sum service-camouflage-openssh-client_1.1.0-1_amd64.deb \
+            service-camouflage-openssh-server_1.1.0-1_amd64.deb managed-openssh-evidence-1.1.0.zip installed-upgrade.log > SHA256SUMS
           sha256sum --check SHA256SUMS
 
       - name: Save qualified managed packages and evidence
+        id: upload
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: managed-openssh-packages-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            /var/tmp/managed-openssh-packages/service-camouflage-openssh-client_1.0.0-1_amd64.deb
-            /var/tmp/managed-openssh-packages/service-camouflage-openssh-server_1.0.0-1_amd64.deb
-            /var/tmp/managed-openssh-packages/managed-openssh-evidence-1.0.0.zip
+            /var/tmp/managed-openssh-packages/service-camouflage-openssh-client_1.1.0-1_amd64.deb
+            /var/tmp/managed-openssh-packages/service-camouflage-openssh-server_1.1.0-1_amd64.deb
+            /var/tmp/managed-openssh-packages/managed-openssh-evidence-1.1.0.zip
+            /var/tmp/managed-openssh-packages/installed-upgrade.log
             /var/tmp/managed-openssh-packages/SHA256SUMS
           if-no-files-found: error
           retention-days: 14
@@ -116,3 +129,34 @@ jobs:
             /var/tmp/managed-openssh-logs/
           if-no-files-found: warn
           retention-days: 14
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/tags/managed-openssh-v1.1.0'
+    needs: packages
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Retrieve the packages that passed the installed upgrade test
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ needs.packages.outputs.artifact_id }}
+          merge-multiple: true
+          path: verified
+      - name: Publish this version for existing installations
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        working-directory: verified
+        run: |
+          sha256sum --check SHA256SUMS
+          cat > "$RUNNER_TEMP/release-notes.md" <<'NOTES'
+          Managed OpenSSH 1.1.0 for Debian 13 amd64 lets Debian update OpenSSH on an installed server. Upgrade the 1.0 packages in place and register each dedicated listener once. A Debian update then reloads that listener and selects the stock session program whenever the installed build has not been qualified. An unqualified managed client stops before connecting.
+
+          The upgrade log records a live migration, authenticated SSH and SFTP with pinned keys, and the result for a session held open through the update. Download the two packages, the evidence ZIP and `installed-upgrade.log` alongside `SHA256SUMS` to verify the files.
+
+          [English migration guide](https://github.com/thinksyncs/nmap/blob/managed-openssh-v1.1.0/camouflage/native/managed-openssh/README.md) · [日本語の移行手順](https://github.com/thinksyncs/nmap/blob/managed-openssh-v1.1.0/camouflage/native/managed-openssh/README-ja.md)
+          NOTES
+          gh release create "$GITHUB_REF_NAME" --repo "$GH_REPO" --verify-tag \
+            --title 'Managed OpenSSH 1.1.0 for Debian 13 amd64' --notes-file "$RUNNER_TEMP/release-notes.md" \
+            ./*.deb managed-openssh-evidence-1.1.0.zip installed-upgrade.log SHA256SUMS
