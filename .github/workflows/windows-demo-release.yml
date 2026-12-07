@@ -1,0 +1,152 @@
+name: Publish the previously verified Windows bundle
+
+on:
+  push:
+    branches: ['verify/windows-native-results']
+    paths: ['.github/workflows/windows-demo-release.yml']
+
+permissions: {}
+
+env:
+  VERIFIED_RUN: '47669045366'
+  VERIFIED_ARTIFACT: '15996326842'
+  VERIFIED_COMMIT: efe21870d72d5e463478b8f41b934a9d8381d264
+  VERIFIED_ARCHIVE: a7e719d76ebc1077dcee0fb393fd08112c414516e9602d0b7da9285250be4bca
+  ORIGINAL_ARCHIVE: 10d1c6292e79d7507661b16b6c6fa68a4fe79ef1aac009135aadddf0728dc887
+  ASSET: basehttp-demo-windows-x64-bundle.zip
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      sha256: ${{ steps.verify.outputs.sha256 }}
+    steps:
+      - name: Confirm the successful run and fetch its immutable artifact
+        id: fetch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN" |
+            jq -e --arg commit "$VERIFIED_COMMIT" '.head_sha == $commit and .conclusion == "success"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$VERIFIED_ARTIFACT" |
+            jq -e --arg run "$VERIFIED_RUN" --arg digest "sha256:$ORIGINAL_ARCHIVE" '
+              .name == "basehttp-demo-windows-x64" and .digest == $digest and
+              .workflow_run.id == ($run|tonumber) and .expired == false
+            ' >/dev/null
+          mkdir -p "$RUNNER_TEMP/promotion"
+          package="$RUNNER_TEMP/promotion/$ASSET"
+          if timeout 28 gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$VERIFIED_ARTIFACT/zip" > "$package" 2>"$RUNNER_TEMP/artifact-fetch.log" &&
+              printf '%s  %s\n' "$ORIGINAL_ARCHIVE" "$package" | sha256sum --check --status; then
+            printf 'original=true\n' >> "$GITHUB_OUTPUT"
+          else
+            printf 'original=false\n' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Download the same tested files if the raw archive is unavailable
+        if: steps.fetch.outputs.original != 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: basehttp-demo-windows-x64
+          path: ${{ runner.temp }}/tested-files
+          github-token: ${{ github.token }}
+          run-id: 47669045366
+      - name: Verify the archive and installer before handing off for publication
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ORIGINAL: ${{ steps.fetch.outputs.original }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/contents/camouflage/downloads/install.ps1?ref=$VERIFIED_COMMIT" --jq '.content' |
+            base64 --decode > "$RUNNER_TEMP/installer-source.ps1"
+          python3 -I -B - <<'PY'
+          from hashlib import sha256
+          import os
+          from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile
+
+          temp = Path(os.environ["RUNNER_TEMP"])
+          package = temp / "promotion" / os.environ["ASSET"]
+          inner = "basehttp-demo-windows-x64.zip"
+          names = {inner, "install.ps1", "README-windows.md", "README-windows-ja.md"}
+          if os.environ["ORIGINAL"] != "true":
+              folder = temp / "tested-files"
+              assert {item.name for item in folder.iterdir() if item.is_file()} == names
+              with ZipFile(package, "w", compression=ZIP_DEFLATED) as archive:
+                  for name in sorted(names):
+                      archive.write(folder / name, name)
+
+          def script(text):
+              return text.replace("\r\n", "\n").rstrip("\n")
+
+          expected = os.environ["VERIFIED_ARCHIVE"]
+          guides = {
+              "README-windows.md": "8d2dea6285b2527e25b5e8f6ca2bda706c95da4488c2ba5e1668ad23c6179982",
+              "README-windows-ja.md": "b2cc428f242312b57c330d499703f9b4891a318f7880c57c1de06b860b08d853",
+          }
+          template = script((temp / "installer-source.ps1").read_text(encoding="utf-8-sig"))
+          assert template.count("__ARCHIVE_SHA256__") == 1
+          with ZipFile(package) as archive:
+              assert len(archive.namelist()) == 4 and set(archive.namelist()) == names
+              assert archive.testzip() is None
+              assert sha256(archive.read(inner)).hexdigest() == expected
+              assert all(sha256(archive.read(name)).hexdigest() == digest for name, digest in guides.items())
+              installer = script(archive.read("install.ps1").decode("utf-8-sig"))
+              assert installer == template.replace("__ARCHIVE_SHA256__", expected)
+          digest = sha256(package.read_bytes()).hexdigest()
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"sha256={digest}", file=output)
+          print(f"::notice title=Windows release bundle SHA-256::{digest}")
+          PY
+      - name: Pass the verified bundle to the release job
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-release-input
+          path: ${{ runner.temp }}/promotion/basehttp-demo-windows-x64-bundle.zip
+          if-no-files-found: error
+          retention-days: 3
+
+  release:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      contents: write
+    steps:
+      - name: Download the verified release input
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: windows-release-input
+          path: ${{ runner.temp }}/promotion
+      - name: Verify the upload before publishing the dedicated Windows release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA256: ${{ needs.verify.outputs.sha256 }}
+        run: |
+          package="$RUNNER_TEMP/promotion/$ASSET"
+          printf '%s  %s\n' "$RELEASE_SHA256" "$package" | sha256sum --check
+          tag=windows-demo
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            printf 'The Windows release already exists.\n' >&2
+            exit 1
+          fi
+          cat > "$RUNNER_TEMP/windows-release.md" <<EOF
+          Windows x64 demo for HTTP, HTTPS and SSH/SFTP. The archive also includes the FTP loopback self-test, the ProFTPD server and its corresponding source. FTP uses a separately installed Cygwin runtime.
+
+          Download **$ASSET** and extract it to find the installer, the matching demo ZIP and both guides. [日本語 README](https://github.com/$GITHUB_REPOSITORY/blob/$VERIFIED_COMMIT/camouflage/downloads/README-windows-ja.md)
+
+          The demo ZIP passed clean installation and all four protocol checks on Windows Server 2022 and 2025 x64. [GitHub Actions verification](https://github.com/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN)
+
+          The downloadable bundle has SHA-256 \`$RELEASE_SHA256\`. The included installer checks the demo ZIP with SHA-256 \`$VERIFIED_ARCHIVE\`.
+          EOF
+          gh release create "$tag" "$package" --repo "$GITHUB_REPOSITORY" --target "$VERIFIED_COMMIT" \
+            --title "Windows x64 demo" --draft --latest=false --notes-file "$RUNNER_TEMP/windows-release.md"
+          release_id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name == "windows-demo" and .draft) | .id')
+          gh api "repos/$GITHUB_REPOSITORY/releases/$release_id/assets" |
+            jq -e --arg asset "$ASSET" --arg digest "sha256:$RELEASE_SHA256" '
+              length == 1 and .[0].name == $asset and .[0].state == "uploaded" and .[0].digest == $digest
+            ' >/dev/null
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false
+          printf '::notice title=Windows release download::https://github.com/%s/releases/download/%s/%s\n' "$GITHUB_REPOSITORY" "$tag" "$ASSET"
