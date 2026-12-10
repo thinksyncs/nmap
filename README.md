@@ -1,10 +1,24 @@
-# Honeypot camouflage for HTTP, SSH and FTP
+# Honeypot camouflage for HTTP, HTTPS, SSH and FTP
 
-These packages let a working service look like a honeypot to a network scanner. The application still handles real requests. For SSH, that includes key authentication, shell access and SFTP.
+Service Camouflage lets a working service appear to Nmap as a honeypot. In the HTTP test, the web app kept serving requests while Nmap reported `Dionaea Honeypot httpd`. In the Debian SSH test, users could log in and transfer files over SFTP while Nmap reported `SSHTroll ssh honeypot`. Separate Windows Server tests cover HTTPS through Nginx and FTP with ProFTPD. [HTTPS results](https://github.com/thinksyncs/nmap/actions/runs/47664337450) · [FTP results](https://github.com/thinksyncs/nmap/actions/runs/47665191292)
+
+## Watch the demo
+
+[Watch the HTTP and SSH walkthrough on GitHub Pages](https://thinksyncs.github.io/nmap/) with English narration and captions. It follows an HTTP request and an authenticated SSH session, compares Nmap’s results with camouflage on and off, and explains how the managed SSH server handles a Debian update.
+
+<details>
+<summary>Play the captioned walkthrough in this README (English, silent)</summary>
+
+![A web app serves an HTTP request and an OpenSSH user transfers a file while Nmap classifies both services.](camouflage/media/service-camouflage.gif)
+
+</details>
+
+## Choose a package
 
 | What do you want to do? | Start here |
 | --- | --- |
 | Use a real OpenSSH server with clients you manage on Debian 13 amd64 | [Managed OpenSSH 1.1.0 downloads](https://github.com/thinksyncs/nmap/releases/tag/managed-openssh-v1.1.0) · [Setup](camouflage/native/managed-openssh/README.md) · [日本語の導入・復元手順](camouflage/native/managed-openssh/README-ja.md) |
+| Try the HTTP, HTTPS, SSH and FTP demos on Windows x64 | [Windows demo download and setup](https://github.com/thinksyncs/nmap/releases/tag/windows-demo) |
 | Configure an HTTP proxy, an SSH profile or an FTP service on Debian 13 amd64 | [Native package 1.6.0](https://raw.githubusercontent.com/thinksyncs/nmap/ec950189098c1d0a80d59f267a31c94169a9edf9/camouflage/downloads/service-camouflage_1.6.0_amd64.deb) · [English overview](https://github.com/thinksyncs/nmap/blob/feat/native-service-package/README.md) · [日本語の設定手順](https://github.com/thinksyncs/nmap/blob/feat/native-service-package/camouflage/native/README.md) |
 | Try camouflage locally on Linux or macOS | [HTTP and SSH demo](#try-the-local-demo) · [日本語のデモ手順](camouflage/downloads/README-ja.md) |
 
@@ -28,17 +42,6 @@ The demo runs on your own machine. You need Python 3.9+ for HTTP, or Python 3.10
 <a id="http-scan-results"></a>
 
 With the bundled BaseHTTP app, Nmap reported `Dionaea Honeypot httpd` only while camouflage was active. The full-version BaseHTTP banner still identifies the app. [HTTP comparison](camouflage/README.md#reproduce-the-comparison)
-
-## Watch the demo
-
-[Watch the HTTP walkthrough on GitHub Pages](https://thinksyncs.github.io/nmap/) · 1 min 9 sec, with English narration and captions. See the macOS setup, a successful HTTP request, and Nmap’s result on the same port.
-
-<details>
-<summary>Play the captioned HTTP walkthrough in this README (English, 1 min 9 sec)</summary>
-
-![English walkthrough of Mac installation, HTTP forwarding and the Nmap result](camouflage/media/basehttp-walkthrough.gif)
-
-</details>
 
 ## Development
 
