@@ -45,7 +45,7 @@ jobs:
             const image = await readme.request.get(previewUrl);
             assert.ok(image.ok());
             assert.equal(hash(await image.body()), expected.previewSha);
-            const play = readme.locator('article animated-image:visible button').first();
+            const play = details.locator('animated-image button:visible').first();
             if (await play.count()) {
               const label = (await play.getAttribute('aria-label')) ?? (await play.getAttribute('title')) ?? '';
               if (/play/i.test(label) && !/pause/i.test(label)) await play.click();
