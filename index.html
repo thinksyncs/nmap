@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HTTP camouflage on macOS · Service Camouflage</title>
+  <meta name="description" content="Watch the packaged HTTP demo serve a real request and compare Nmap's results with camouflage on and off.">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f6f5ef; color: #152c2e; font: 1rem/1.55 "Inter", system-ui, sans-serif; }
+    header, main { width: min(92%, 64rem); margin: auto; }
+    header, footer { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+    header { padding: 1.2rem 0; border-bottom: 1px solid #b9c6bd; }
+    header strong { letter-spacing: -.025em; }
+    main { padding: clamp(1.8rem, 5vw, 3.5rem) 0 2rem; }
+    h1 { font-size: clamp(2rem, 6vw, 3.7rem); line-height: 1.08; letter-spacing: -.05em; margin: 0; }
+    p { max-width: 64ch; margin: .8rem 0 1.6rem; }
+    figure { margin: 0; }
+    video { display: block; width: 100%; height: auto; aspect-ratio: 16/9; border-radius: .6rem; background: #112b30; }
+    figcaption { margin-top: .6rem; font-size: .9rem; color: #415853; }
+    footer { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid #b9c6bd; }
+    a { color: #005b50; text-underline-offset: .2em; }
+    a:focus-visible, video:focus-visible { outline: 3px solid #036d78; outline-offset: 3px; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>Service Camouflage</strong>
+    <a href="https://github.com/thinksyncs/nmap">View on GitHub</a>
+  </header>
+  <main>
+    <h1>HTTP camouflage on macOS</h1>
+    <p>Install the demo, send a request to the real HTTP app, and see how Nmap classifies the same port when camouflage is on and off.</p>
+    <figure>
+      <video controls playsinline preload="metadata" width="1152" height="648" aria-label="HTTP camouflage video walkthrough">
+        <source src="./basehttp-walkthrough.mp4" type="video/mp4">
+        <a href="./basehttp-walkthrough.mp4">Open the MP4 video</a>
+      </video>
+      <figcaption>1 min 9 sec · English narration and on-screen captions</figcaption>
+    </figure>
+    <footer>
+      <a href="https://github.com/thinksyncs/nmap#try-the-local-demo">Run the demo on your Mac</a>
+      <a href="./basehttp-walkthrough.mp4" download>Download the video (MP4)</a>
+    </footer>
+  </main>
+</body>
+</html>
