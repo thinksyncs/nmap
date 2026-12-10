@@ -31,14 +31,14 @@ With the bundled BaseHTTP app, Nmap reported `Dionaea Honeypot httpd` only while
 
 ## Watch the demo
 
+[Watch the HTTP walkthrough on GitHub Pages](https://thinksyncs.github.io/nmap/) · 1 min 9 sec, with English narration and captions. See the macOS setup, a successful HTTP request, and Nmap’s result on the same port.
+
 <details>
 <summary>Play the captioned HTTP walkthrough in this README (English, 1 min 9 sec)</summary>
 
 ![English walkthrough of Mac installation, HTTP forwarding and the Nmap result](camouflage/media/basehttp-walkthrough.gif)
 
 </details>
-
-[MP4 with English narration](https://github.com/thinksyncs/nmap/raw/0cb329f437f17e66bec60430e5763ab27c088446/camouflage/media/basehttp-walkthrough.mp4)
 
 ## Development
 
