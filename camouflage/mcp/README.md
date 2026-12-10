@@ -47,7 +47,7 @@ listener_pid=12345
 sudo /bin/bash /usr/share/service-camouflage-mcp/examples/observe-ssh "$listener_pid"
 ```
 
-The sampler atomically publishes counts in the root-owned `/run/service-camouflage-mcp/ssh.json` (mode 0640). A later sample replaces the previous one. The MCP reader accepts a sample up to 60 seconds old from the same boot and listener PID/start time. Managed workers, stock workers and a mixture are reported separately. An idle listener, an unresolved child, an expired sample or insufficient permissions gives `unknown` with a reason. The counts describe workers present at the sampling time. They do not count authenticated users or prove how a future connection will be handled.
+The sampler atomically publishes counts in the root-owned `/run/service-camouflage-mcp/ssh.json` (mode 0640). A later sample replaces the previous one. The MCP reader accepts a sample up to 60 seconds old from the same boot and listener PID/start time. Managed workers, stock workers and a mixture are reported separately. An idle listener, an unresolved child, an expired sample or insufficient permissions gives `unknown` with a reason. The counts describe workers on `listener_pid` at `observed_at`. They do not count authenticated users or prove how a future connection will be handled.
 
 ## Build
 

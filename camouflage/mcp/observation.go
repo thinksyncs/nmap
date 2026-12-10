@@ -18,12 +18,13 @@ const observationPath = "run/service-camouflage-mcp/ssh.json"
 const observationLifetime = 60 * time.Second
 
 type workerObservation struct {
-	Mode       string `json:"mode"`
-	Reason     string `json:"reason"`
-	ObservedAt string `json:"observed_at,omitempty"`
-	Managed    int    `json:"managed_workers,omitempty"`
-	Stock      int    `json:"stock_workers,omitempty"`
-	Unresolved int    `json:"unresolved_children,omitempty"`
+	Mode        string `json:"mode"`
+	Reason      string `json:"reason"`
+	ObservedAt  string `json:"observed_at,omitempty"`
+	ListenerPID int    `json:"listener_pid,omitempty"`
+	Managed     int    `json:"managed_workers,omitempty"`
+	Stock       int    `json:"stock_workers,omitempty"`
+	Unresolved  int    `json:"unresolved_children,omitempty"`
 }
 
 type serviceReport struct {
@@ -159,7 +160,7 @@ func readWorkerObservation(files, proc systemFiles, now time.Time) workerObserva
 
 	// Each count describes a worker at collection time, not an authenticated
 	// identity, a guarantee about future sessions or a check of the client.
-	result := workerObservation{Mode: "unknown", ObservedAt: at.Format(time.RFC3339),
+	result := workerObservation{Mode: "unknown", ObservedAt: at.Format(time.RFC3339), ListenerPID: s.PID,
 		Managed: s.Managed, Stock: s.Stock, Unresolved: s.Unresolved}
 	switch {
 	case s.Unresolved > 0:

@@ -51,6 +51,10 @@ func TestWorkerObservationScope(t *testing.T) {
 	check(now, "unknown", "no_operator_sample")
 	record(s)
 	check(now, "managed", "sampled_worker_executables")
+	got := readWorkerObservation(fs, systemFiles{root: filepath.Join(root, "proc"), owner: fs.owner}, now)
+	if got.ListenerPID != s.PID || got.ObservedAt != now.UTC().Format(time.RFC3339) {
+		t.Fatalf("missing listener identity or sampling time: %+v", got)
+	}
 	check(now.Add(observationLifetime), "managed", "sampled_worker_executables")
 	check(now.Add(observationLifetime+time.Second), "unknown", "sample_expired_or_future")
 	check(now.Add(-time.Second), "unknown", "sample_expired_or_future")

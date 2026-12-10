@@ -47,4 +47,4 @@ listener_pid=12345
 sudo /bin/bash /usr/share/service-camouflage-mcp/examples/observe-ssh "$listener_pid"
 ```
 
-観測結果は root 所有の `/run/service-camouflage-mcp/ssh.json`（0640）に保存され、再観測すると置き換わります。MCP は、同じ起動中の OS・同じ PID・同じプロセス開始時刻で、観測から60秒以内の結果を使います。専用・標準・混在を区別し、子プロセスがない、識別できない、記録が古い場合などは理由付きで `unknown` を返します。件数は観測時点のワーカー数です。認証済みの利用者数は集計しません。
+観測結果は root 所有の `/run/service-camouflage-mcp/ssh.json`（0640）に保存され、再観測すると置き換わります。MCP は、同じ起動中の OS・同じ PID・同じプロセス開始時刻で、観測から60秒以内の結果を使います。専用・標準・混在を区別し、子プロセスがない、識別できない、記録が古い場合などは理由付きで `unknown` を返します。件数は、表示された `listener_pid` で `observed_at` の時点に観測したワーカー数です。認証済みの利用者数は集計しません。
