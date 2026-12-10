@@ -1,0 +1,61 @@
+name: Verify published walkthrough playback
+on:
+  push:
+    branches: [verify/pages-video-playback]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  playback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check the README link and play the published video in Chrome
+        run: |
+          cd "$RUNNER_TEMP"
+          npm install --ignore-scripts --no-audit --no-fund --no-save playwright-core@1.62.1
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { createHash } from 'node:crypto';
+          import { chromium } from 'playwright-core';
+          const site = 'https://thinksyncs.github.io/nmap/';
+          const browser = await chromium.launch({ channel: 'chrome' });
+          try {
+            const readme = await browser.newPage();
+            await readme.goto('https://github.com/thinksyncs/nmap', {waitUntil: 'domcontentloaded'});
+            const link = readme.getByRole('link', { name: 'Watch the HTTP walkthrough on GitHub Pages', exact: true });
+            assert.equal(await link.getAttribute('href'), site);
+            const [page] = await Promise.all([
+              Promise.any([
+                readme.waitForURL(site).then(() => readme),
+                readme.waitForEvent('popup').then(async tab => { await tab.waitForURL(site); return tab; })
+              ]),
+              link.click()
+            ]);
+            const video = page.locator('video[controls]');
+            await video.evaluate(v => v.play());
+            await page.waitForFunction(() => {
+              const v = document.querySelector('video');
+              return v.currentTime > 1 && v.getVideoPlaybackQuality().totalVideoFrames > 0;
+            });
+            const frames = await video.evaluate(v => v.getVideoPlaybackQuality().totalVideoFrames);
+            await video.evaluate(v => { v.currentTime = v.duration / 2; });
+            await page.waitForFunction(before => {
+              const v = document.querySelector('video');
+              return !v.seeking && v.currentTime >= v.duration / 2 && v.getVideoPlaybackQuality().totalVideoFrames > before;
+            }, frames);
+            const sample = await video.evaluate(v => ({
+              src: v.currentSrc, width: v.videoWidth, height: v.videoHeight, duration: v.duration,
+              timeAfterSeek: v.currentTime, frames: v.getVideoPlaybackQuality().totalVideoFrames,
+              audioBytes: v.webkitAudioDecodedByteCount, error: v.error?.message
+            }));
+            assert.equal(sample.src, new URL('basehttp-walkthrough.mp4', site).href);
+            assert.equal(sample.width, 1152);
+            assert.equal(sample.height, 648);
+            assert.ok(sample.duration > 68 && sample.duration < 69 && sample.audioBytes > 0 && !sample.error);
+            const response = await page.request.get(sample.src);
+            assert.equal(response.status(), 200);
+            const sha = createHash('sha256').update(await response.body()).digest('hex');
+            assert.equal(sha, 'a9f5b7cfacb446da55f8bdd146dfd6e946fa9eee0a16144b7919e8f8b993d2b1');
+            console.log(JSON.stringify({site, ...sample, sha256: sha}, null, 2));
+          } finally { await browser.close(); }
+          JS
