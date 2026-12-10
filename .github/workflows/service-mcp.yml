@@ -120,6 +120,8 @@ jobs:
           # sshd workers in this private PID namespace. The MCP stays unprivileged.
           docker run --rm --network none --security-opt no-new-privileges --cap-add SYS_PTRACE service-mcp-session-test \
             bash /opt/session-test/test-observe-ssh.sh
+          docker run --rm --network none --security-opt no-new-privileges --cap-drop SYS_PTRACE service-mcp-session-test \
+            bash /opt/session-test/test-observe-ssh.sh --restricted
 
       - name: Save tested package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
