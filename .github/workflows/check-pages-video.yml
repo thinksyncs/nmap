@@ -31,10 +31,12 @@ jobs:
           };
           const hash = bytes => createHash('sha256').update(bytes).digest('hex');
           const browser = await chromium.launch({ channel: 'chrome' });
+          let stage = 'Open README';
           try {
             const readme = await browser.newPage({ viewport: { width: 1200, height: 900 }, reducedMotion: 'no-preference' });
             await readme.goto('https://github.com/thinksyncs/nmap', { waitUntil: 'domcontentloaded' });
             const preview = readme.locator(`article img[src*="${expected.preview}"]`).first();
+            stage = 'Open and load the GIF in the README';
             const details = readme.locator('article details').filter({ has: readme.locator(`img[src*="${expected.preview}"]`) }).first();
             if (await details.count() && !await details.evaluate(el => el.open)) await details.locator('summary').click();
             await preview.scrollIntoViewIfNeeded();
@@ -54,6 +56,7 @@ jobs:
             const clip = {x: box.x + box.width * .1, y: box.y + box.height * .12,
               width: box.width * .8, height: box.height * .5};
             const before = hash(await readme.screenshot({clip}));
+            stage = 'Wait for visible README GIF frames to change: ' + JSON.stringify({box,clip,before});
             let following = before;
             for (let attempt = 0; attempt < 60 && following === before; attempt++) {
               await delay(650);
@@ -62,6 +65,7 @@ jobs:
             assert.notEqual(following, before, 'The GIF should advance in the README');
 
             const link = readme.locator(`article a[href="${site}"]`).first();
+            stage = 'Follow the README link to Pages';
             assert.match(await link.innerText(), /HTTP/i);
             assert.match(await link.innerText(), /SSH/i);
             const [page] = await Promise.all([
@@ -72,11 +76,13 @@ jobs:
               link.click()
             ]);
             const video = page.locator('video[controls]');
+            stage = 'Play Pages video at ' + page.url();
             await video.evaluate(v => v.play());
             await page.waitForFunction(() => {
               const v = document.querySelector('video');
               return v.currentTime > 1 && v.getVideoPlaybackQuality().totalVideoFrames > 0;
             });
+            stage = 'Load English caption track';
             await video.evaluate(v => {
               const captions = [...v.textTracks].find(track => track.language === 'en' && ['captions', 'subtitles'].includes(track.kind));
               if (!captions) throw new Error('Missing English caption track');
@@ -86,6 +92,7 @@ jobs:
             const english = await video.evaluate(v => [...[...v.textTracks].find(t => t.mode === 'showing').cues].map(c => ({ start: c.startTime, end: c.endTime, text: c.text })));
             const navigation = page.getByRole('navigation', {name: 'Video chapters'});
             for (const [topic, section] of [[/HTTP request/, 'http'], [/SSH login and SFTP/, 'ssh'], [/Debian update/, 'updates'], [/HTTPS and FTP/, 'coverage']]) {
+              stage = 'Open chapter ' + section;
               const button = navigation.getByRole('link', {name: topic});
               const start = Number(new URL(await button.getAttribute('href'), site).hash.slice(3));
               assert.ok(start > 0 && start < expected.duration);
@@ -98,6 +105,7 @@ jobs:
             }
             const receipt = [];
             for (const [topic, pattern] of [['HTTP', /Dionaea/i], ['SSH', /SSHTroll/i]]) {
+              stage = 'Seek to the ' + topic + ' classification caption';
               const cue = english.find(c => pattern.test(c.text));
               assert.ok(cue, `Missing ${topic} evidence in the captions`);
               const time = (cue.start + cue.end) / 2;
@@ -116,6 +124,7 @@ jobs:
               decodedFrames: v.getVideoPlaybackQuality().totalVideoFrames, audioBytes: v.webkitAudioDecodedByteCount,
               mediaError: v.error?.message ?? null
             }));
+            stage = 'Verify decoded media and hash: ' + JSON.stringify(sample);
             assert.equal(sample.src, new URL(expected.video, site).href);
             assert.equal(sample.width, 1280);
             assert.equal(sample.height, 720);
@@ -126,5 +135,9 @@ jobs:
             const result = {site, previewUrl, previewChanged: true, ...sample, sha256: expected.sha256, captions: english.length, chapters: receipt};
             console.log(JSON.stringify(result, null, 2));
             appendFileSync(process.env.GITHUB_STEP_SUMMARY, '```json\n' + JSON.stringify(result, null, 2) + '\n```\n');
+          } catch (error) {
+            const message = (stage + '\n' + error.message).replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+            console.error('::error title=Playback verification::' + message);
+            throw error;
           } finally { await browser.close(); }
           JS
