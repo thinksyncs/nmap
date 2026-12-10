@@ -17,6 +17,7 @@ Service Camouflage lets a working service appear to Nmap as a honeypot. In the H
 
 | What do you want to do? | Start here |
 | --- | --- |
+| Check service status and verification results with a local MCP client on Debian 13 amd64 | [Read-only MCP setup](camouflage/mcp/README.md) · [日本語の設定手順](camouflage/mcp/README-ja.md) |
 | Use a real OpenSSH server with clients you manage on Debian 13 amd64 | [Managed OpenSSH 1.1.0 downloads](https://github.com/thinksyncs/nmap/releases/tag/managed-openssh-v1.1.0) · [Setup](camouflage/native/managed-openssh/README.md) · [日本語の導入・復元手順](camouflage/native/managed-openssh/README-ja.md) |
 | Try the HTTP, HTTPS, SSH and FTP demos on Windows x64 | [Windows demo download and setup](https://github.com/thinksyncs/nmap/releases/tag/windows-demo) |
 | Configure an HTTP proxy, an SSH profile or an FTP service on Debian 13 amd64 | [Native package 1.6.0](https://raw.githubusercontent.com/thinksyncs/nmap/ec950189098c1d0a80d59f267a31c94169a9edf9/camouflage/downloads/service-camouflage_1.6.0_amd64.deb) · [English overview](https://github.com/thinksyncs/nmap/blob/feat/native-service-package/README.md) · [日本語の設定手順](https://github.com/thinksyncs/nmap/blob/feat/native-service-package/camouflage/native/README.md) |

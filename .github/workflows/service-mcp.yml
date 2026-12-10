@@ -1,0 +1,154 @@
+name: Read-only Service Camouflage MCP
+on:
+  workflow_dispatch:
+  push:
+    branches: ['**']
+    tags: [service-mcp-v0.1.0]
+    paths:
+      - 'camouflage/mcp/**'
+      - 'camouflage/LICENSE'
+      - '.github/workflows/service-mcp.yml'
+  pull_request:
+    paths:
+      - 'camouflage/mcp/**'
+      - 'camouflage/LICENSE'
+      - '.github/workflows/service-mcp.yml'
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+    env:
+      DEB: service-camouflage-mcp_0.1.0-1_amd64.deb
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOTOOLCHAIN: local
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+    steps:
+      - name: Get the exact source and verified Go compiler
+        run: |
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://codeload.github.com/$GITHUB_REPOSITORY/tar.gz/$GITHUB_SHA" -o "$RUNNER_TEMP/source.tar.gz"
+          tar -xzf "$RUNNER_TEMP/source.tar.gz" --strip-components=1 --wildcards \
+            '*/camouflage/mcp/*' '*/camouflage/LICENSE'
+          curl --fail --silent --show-error --location --retry 3 \
+            https://dl.google.com/go/go1.27.5.linux-amd64.tar.gz -o "$RUNNER_TEMP/go.tar.gz"
+          cd "$RUNNER_TEMP"
+          echo '174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91  go.tar.gz' | sha256sum -c -
+          tar -xzf go.tar.gz
+          echo "$RUNNER_TEMP/go/bin" >> "$GITHUB_PATH"
+
+      - name: Run tests and compare independent package builds
+        run: |
+          cd camouflage/mcp
+          test -z "$(gofmt -l *.go)"
+          go vet -buildvcs=false ./...
+          go test -buildvcs=false -race -count=1 ./...
+          bash package.sh "$RUNNER_TEMP/dist"
+          bash package.sh "$RUNNER_TEMP/rebuilt"
+          cmp "$RUNNER_TEMP/dist/$DEB" "$RUNNER_TEMP/rebuilt/$DEB"
+          cd "$RUNNER_TEMP/dist"
+          sha256sum "$DEB" > SHA256SUMS
+          test -z "$(dpkg-deb -f "$DEB" Depends)"
+          test "$(dpkg-deb --ctrl-tarfile "$DEB" | tar -tf -)" = "$(printf './\n./control')"
+
+      - name: Install the package on Debian 13 and use its tools as nobody
+        run: |
+          image=debian:trixie-slim
+          docker pull "$image"
+          docker run --rm -i --network none --security-opt no-new-privileges \
+            --mount "type=bind,src=$RUNNER_TEMP/dist,dst=/dist,readonly" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/camouflage/mcp/observe-ssh,dst=/expected/observe-ssh,readonly" \
+            "$image" sh -ec '
+              dpkg -i /dist/*.deb >&2
+              test "$(stat -c "%u:%g:%a" /usr/bin/service-camouflage-mcp)" = 0:0:755
+              example=/usr/share/service-camouflage-mcp/examples/observe-ssh
+              test "$(stat -c "%u:%g:%a" "$example")" = 0:0:644
+              cmp "$example" /expected/observe-ssh
+              if /usr/bin/service-camouflage-mcp </dev/null; then
+                echo "MCP unexpectedly accepted a root process" >&2
+                exit 1
+              fi
+              exec setpriv --reuid=nobody --regid=nogroup --clear-groups --bounding-set=-all \
+                --inh-caps=-all --ambient-caps=-all /usr/bin/service-camouflage-mcp
+            ' < camouflage/mcp/testdata/readonly.jsonl > "$RUNNER_TEMP/responses.jsonl"
+          jq -es '
+            length == 7 and map(.id) == [1,2,3,4,5,6,7] and
+            .[0].result.serverInfo.version == "0.1.0" and
+            (.[1].result.tools | (map(.name) | sort) == ["get_service_status","get_verification_results"]
+             and all(.annotations.readOnlyHint == true)) and
+            (.[2:5] | all(.result.isError != true and (.result.content[0].text | fromjson | type) == "object")) and
+            (.[5].error.code == -32602) and
+            (.[6].result.isError == true or .[6].error.code == -32602)
+          ' "$RUNNER_TEMP/responses.jsonl"
+
+      - name: Trace the packaged binary as an ordinary user
+        run: |
+          if ! command -v strace > /dev/null; then sudo apt-get install -y --no-install-recommends strace; fi
+          dpkg-deb -x "$RUNNER_TEMP/dist/$DEB" "$RUNNER_TEMP/unpacked"
+          bash camouflage/mcp/test-trace.sh "$RUNNER_TEMP/unpacked/usr/bin/service-camouflage-mcp"
+          echo 'Verified the two stdio tools as an ordinary user. Root, a mode switch and a caller-supplied path were rejected. The traced requests opened no network socket, ran no external command and made no filesystem changes.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Read an enrolled listener's real worker observation
+        run: |
+          fixture=$(mktemp -d)
+          cp "$RUNNER_TEMP/dist/$DEB" camouflage/mcp/test-observe-ssh.sh "$fixture/"
+          cd "$fixture"
+          for role in client server; do
+            deb="service-camouflage-openssh-${role}_1.1.0-1_amd64.deb"
+            curl --fail --silent --show-error --location --retry 3 \
+              "https://github.com/thinksyncs/nmap/releases/download/managed-openssh-v1.1.0/$deb" -o "$deb"
+          done
+          sha256sum -c - <<'DIGESTS'
+          b55ec75f7daade2c020a0a274178772f825996d0a2aa25597c81929e88cef911  service-camouflage-openssh-client_1.1.0-1_amd64.deb
+          07696e445d20b67ff28a9648ebd346d9be195b55477e322cf7cd0ade3647f212  service-camouflage-openssh-server_1.1.0-1_amd64.deb
+          DIGESTS
+          docker build --tag service-mcp-session-test --file - . <<'DOCKERFILE'
+          FROM debian:trixie-slim
+          COPY *.deb /tmp/packages/
+          RUN printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d && chmod 755 /usr/sbin/policy-rc.d && \
+              apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=3 update && \
+              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove --no-install-recommends perl /tmp/packages/*.deb
+          COPY test-observe-ssh.sh /opt/session-test/test-observe-ssh.sh
+          DOCKERFILE
+          # The fixture's separate administrator sampler needs to identify non-dumpable
+          # sshd workers in this private PID namespace. The MCP stays unprivileged.
+          docker run --rm --network none --security-opt no-new-privileges --cap-add SYS_PTRACE service-mcp-session-test \
+            bash /opt/session-test/test-observe-ssh.sh
+
+      - name: Save tested package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: service-camouflage-mcp-debian13-amd64
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/tags/service-mcp-v0.1.0'
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact_id }}
+          merge-multiple: true
+          path: verified
+      - name: Publish the verified package
+        working-directory: verified
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum -c SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GH_REPO" --verify-tag --latest=false \
+            --title 'Read-only Service Camouflage MCP 0.1.0 for Debian 13 amd64' \
+            --notes 'A local stdio MCP server for inspecting service status and published verification evidence. Install the .deb and run /usr/bin/service-camouflage-mcp as an ordinary user. [Setup and tool reference](https://github.com/thinksyncs/nmap/blob/service-mcp-v0.1.0/camouflage/mcp/README.md).' \
+            service-camouflage-mcp_0.1.0-1_amd64.deb SHA256SUMS

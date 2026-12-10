@@ -1,0 +1,121 @@
+#!/bin/bash
+# SPDX-License-Identifier: BSD-2-Clause
+# Optional administrator example. The MCP server never invokes this sampler.
+set -euo pipefail
+export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+die() { echo "observe-ssh: $*" >&2; exit 1; }
+[[ $EUID == 0 && $# == 1 && $1 =~ ^[1-9][0-9]{0,9}$ ]] ||
+    die 'Run as root with the PID of one enrolled dedicated listener.'
+listener=$1
+(( listener > 1 && listener <= 4194304 )) || die 'Expected a dedicated listener PID in range.'
+root=/run/service-camouflage-mcp
+enroll=/etc/service-camouflage/managed-sshd-listeners
+stock=/usr/lib/openssh/sshd-session
+managed=/usr/lib/service-camouflage/openssh/qualified/sshd-session-managed
+
+# Validate each parent first. No data is read through a link or a writable parent.
+trusted() {
+    local path=$1 component part= info owner bits
+    local -a elements
+    IFS=/ read -ra elements <<< "${path#/}"
+    for component in "${elements[@]}"; do
+        [[ -n $component && $component != . && $component != .. && $component != .ssh ]] || return 1
+        part+=/$component
+        [[ ! -L $part ]] || return 1
+        info=$(stat -c '%u %a' -- "$part") || return 1
+        read -r owner bits <<< "$info"
+        [[ $owner == 0 ]] && (( (8#$bits & 0022) == 0 )) || return 1
+    done
+}
+# Fields 4 and 22 are parent PID and kernel start time. comm can contain spaces.
+identity() {
+    local line
+    local -a f
+    line=$(< "/proc/$1/stat") || return 1
+    read -ra f <<< "${line##*) }"
+    [[ ${f[1]-} =~ ^[0-9]+$ && ${f[19]-} =~ ^[0-9]+$ ]] || return 1
+    printf '%s %s\n' "${f[1]}" "${f[19]}"
+}
+listener_is_enrolled() {
+    local title args config needle before after flags='^( -[46Deq]+)*$'
+    [[ /proc/$listener/exe -ef /usr/sbin/sshd &&
+       $(stat -c '%u' -- "/proc/$listener") == 0 ]] || return 1
+    IFS= read -r -d '' -n 4096 title < "/proc/$listener/cmdline" || return 1
+    [[ ${#title} -lt 4096 && $title == 'sshd: /usr/sbin/sshd '* && $title == *' [listener]'* ]] || return 1
+    args=${title#sshd: /usr/sbin/sshd}
+    args=${args%%" [listener]"*}
+    while IFS= read -r config || [[ -n $config ]]; do
+        [[ $config == /etc/* && $config != /etc/ssh/sshd_config ]] || continue
+        needle=" -f $config"
+        [[ $args == *"$needle"* ]] || continue
+        before=${args%%"$needle"*}
+        after=${args#*"$needle"}
+        if [[ $before =~ $flags && $after =~ $flags ]] &&
+            trusted "$config" && [[ -f $config ]]; then return 0; fi
+    done < "$enroll"
+    return 1
+}
+
+trusted "$enroll" && [[ -f $enroll && $(stat -c '%s' -- "$enroll") -le 65536 ]] ||
+    die 'Missing or unsafe listener enrollment.'
+trusted /usr/sbin/sshd && trusted "$stock" || die 'The Debian OpenSSH installation could not be verified.'
+worker_inode() { stat -Lc '%d:%i' -- "$1"; }
+stock_id=$(worker_inode "$stock")
+managed_id=''
+if trusted "$managed" 2>/dev/null && [[ -f $managed ]]; then managed_id=$(worker_inode "$managed"); fi
+initial=$(identity "$listener") || die 'Listener not running.'
+listener_is_enrolled || die 'PID does not identify an enrolled Debian sshd listener.'
+
+# The administrator chooses the readers. Setgid gives each atomic replacement
+# their group without granting them the ability to modify or replace anything.
+trusted "$root" && [[ -d $root && $(stat -c '%a' -- "$root") == 2750 ]] ||
+    die 'Prepare the runtime directory with root ownership, a dedicated reader group and mode 2750.'
+reader_gid=$(stat -c '%g' -- "$root")
+[[ $reader_gid != 0 ]] || die 'Use a dedicated, non-root reader group.'
+# Refuse slower simultaneous samplers overwriting a later sample. flock the trusted directory.
+exec {lockfd}<"$root"
+flock -n "$lockfd" || die 'Another observation is in progress.'
+now=$(date +%s)
+IFS= read -r boot < /proc/sys/kernel/random/boot_id
+input=/proc/$listener/task/$listener/children
+children=()
+if [[ -e $input ]]; then
+    kids=$(head -c 16385 -- "$input") || die 'Child process list unavailable.'
+    (( ${#kids} <= 16384 )) || die 'Child process list exceeds the observation bound.'
+    read -ra children <<< "$kids"
+else
+    # CONFIG_PROC_CHILDREN is optional. Use only PID/PPID from the process index
+    # on kernels without it. Inspect exe only for this listener's direct children.
+    mapfile -d '' -n 4097 pids < <(find /proc -mindepth 1 -maxdepth 1 -name '[0-9]*' -printf '%f\0')
+    (( ${#pids[@]} > 0 && ${#pids[@]} <= 4096 )) || die 'Process index unavailable or exceeds the bound.'
+    for pid in "${pids[@]}"; do
+        if entry=$(identity "$pid" 2>/dev/null) && [[ ${entry%% *} == "$listener" ]]; then children+=("$pid"); fi
+    done
+fi
+(( ${#children[@]} <= 256 )) || die 'Too many children for a bounded observation.'
+managed_count=0 stock_count=0 unresolved=0
+for child in "${children[@]}"; do
+    if [[ ! $child =~ ^[1-9][0-9]{0,9}$ ]] ||
+        ! first=$(identity "$child" 2>/dev/null) || [[ ${first%% *} != "$listener" ]] ||
+        ! inode=$(worker_inode "/proc/$child/exe" 2>/dev/null) ||
+        [[ $(worker_inode "/proc/$child/exe" 2>/dev/null) != "$inode" ||
+           $(identity "$child" 2>/dev/null) != "$first" ]]; then
+        ((unresolved+=1))
+    elif [[ $inode == "$managed_id" ]]; then ((managed_count+=1))
+    elif [[ $inode == "$stock_id" ]]; then ((stock_count+=1))
+    else ((unresolved+=1)); fi
+done
+[[ $(identity "$listener") == "$initial" ]] && listener_is_enrolled &&
+    [[ $(worker_inode "$stock") == "$stock_id" ]] ||
+    die 'Listener or Debian package changed during observation.'
+if [[ -n $managed_id ]]; then
+    [[ $(worker_inode "$managed") == "$managed_id" ]] || die 'Managed worker changed during observation.'
+fi
+tmp=$(mktemp -- "$root/.ssh-observation.XXXXXXXX")
+trap 'rm -f -- "$tmp"' EXIT
+[[ $(stat -c '%u:%g' -- "$tmp") == "0:$reader_gid" ]] || die 'Observation did not inherit the expected group.'
+printf '{"schema":1,"boot_id":"%s","observed_unix":%s,"listener_pid":%s,"listener_start_ticks":%s,"managed_sessions":%s,"stock_sessions":%s,"unresolved_children":%s}\n' \
+    "$boot" "$now" "$listener" "${initial##* }" "$managed_count" "$stock_count" "$unresolved" > "$tmp"
+chmod 0640 -- "$tmp"
+mv -T -- "$tmp" "$root/ssh.json"
