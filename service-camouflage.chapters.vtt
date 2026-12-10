@@ -1,0 +1,22 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:19.333
+Can a working service look like a honeypot?
+
+00:00:19.333 --> 00:00:36.583
+Follow the web request
+
+00:00:36.583 --> 00:00:54.333
+The HTTP header matters
+
+00:00:54.333 --> 00:01:20.167
+Follow the SSH login
+
+00:01:20.167 --> 00:01:40.583
+Same SSH port, three readings
+
+00:01:40.583 --> 00:01:58.917
+When Debian updates OpenSSH
+
+00:01:58.917 --> 00:02:17.750
+What the tests establish

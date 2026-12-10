@@ -1,0 +1,46 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:09.167
+A visitor opens a web page. An administrator signs in over SSH. Both services can keep working while a scanner identifies them as honeypots.
+
+00:00:09.167 --> 00:00:19.333
+Service Camouflage covers HTTP, HTTPS, SSH and FTP. Follow a web request and a remote login to see what changes for Nmap.
+
+00:00:19.333 --> 00:00:28.000
+In the HTTP demo, the adapter forwards a health check to the real application. The application returns 200 OK.
+
+00:00:28.000 --> 00:00:36.583
+With camouflage active, Nmap checks that same port and reports Dionaea Honeypot httpd. The health check still succeeds.
+
+00:00:36.583 --> 00:00:46.083
+The honeypot label appeared with the short BaseHTTP header. When the header included full version numbers, Nmap identified BaseHTTPServer.
+
+00:00:46.083 --> 00:00:54.333
+On the short-header service, switching the adapter off restored the original result. Only the active profile received the honeypot label.
+
+00:00:54.333 --> 00:01:03.750
+SSH takes a different path. On Debian, the dedicated OpenSSH listener uses standard authentication and a managed session program.
+
+00:01:03.750 --> 00:01:12.333
+An enrolled client authenticated with its public key, ran a command and transferred a 64 KiB file over SFTP.
+
+00:01:12.333 --> 00:01:20.167
+The server rejected an incorrect client key. The client also refused a host key that did not match its trusted record.
+
+00:01:20.167 --> 00:01:31.083
+On the same port, Nmap reported OpenSSH before activation, SSHTroll ssh honeypot while active, and OpenSSH again after rollback.
+
+00:01:31.083 --> 00:01:40.583
+The enrolled client also told the server to refuse extra sessions on a single-use connection. Every client using this listener needs that protection.
+
+00:01:40.583 --> 00:01:50.333
+After a one-time registration, a Debian update to an unqualified build switched the listener to stock OpenSSH. The existing connection stayed open.
+
+00:01:50.333 --> 00:01:58.917
+A fresh login and file transfer succeeded with the stock client. A managed client on an unqualified build stops before connecting.
+
+00:01:58.917 --> 00:02:08.833
+Separate Windows tests covered HTTPS through Nginx and FTP with ProFTPD. Those tests also checked that real requests and transfers worked.
+
+00:02:08.833 --> 00:02:17.750
+These results show when a scanner labels a working service as a honeypot. Whether that changes an attacker's behavior remains an open question.
