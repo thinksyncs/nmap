@@ -1,0 +1,5 @@
+phase	endpoint	state	service	method	confidence	product
+normal	127.0.0.1:59937	open	ftp	probed	10	ProFTPD
+active	127.0.0.1:59937	open	ftp	probed	10	Dionaea honeypot ftpd
+nepenthes	127.0.0.1:59937	open	ftp	probed	10	Nepenthes HoneyTrap fake vulnerable ftpd
+restored	127.0.0.1:59937	open	ftp	probed	10	ProFTPD

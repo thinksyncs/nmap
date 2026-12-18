@@ -1,0 +1,9 @@
+file	sha256	source
+install.sh	ac48154834b6539838b97ec827fba240a80745d30f4306acebbe8794834ba6a7	https://raw.githubusercontent.com/thinksyncs/nmap/27e07cd83c3958494f91dc6292ae304bf45c4101/camouflage/downloads/install.sh
+basehttp-demo.zip	0f41793cae7cfe59e945eca0320905fc58b706fe3eb070661cfd8a0966ec65fb	https://raw.githubusercontent.com/thinksyncs/nmap/27e07cd83c3958494f91dc6292ae304bf45c4101/camouflage/downloads/basehttp-demo.zip
+native-amd64.deb	12bcdc4be26b0020ef7893826ab9221434086281e50f3abfcf3ce69987593164	https://raw.githubusercontent.com/thinksyncs/nmap/ec950189098c1d0a80d59f267a31c94169a9edf9/camouflage/downloads/service-camouflage_1.6.0_amd64.deb
+released-windows.zip	10d1c6292e79d7507661b16b6c6fa68a4fe79ef1aac009135aadddf0728dc887	https://github.com/thinksyncs/nmap/releases/download/windows-demo/basehttp-demo-windows-x64-bundle.zip
+managed-evidence.zip	f32fe33dd9627facc9c1f1b44d300a4e79eab5b6839baff5f4218ef4baa9458e	https://github.com/thinksyncs/nmap/releases/download/managed-openssh-v1.1.0/managed-openssh-evidence-1.1.0.zip
+basehttp-demo-windows-x64.zip	a7e719d76ebc1077dcee0fb393fd08112c414516e9602d0b7da9285250be4bca	released-windows.zip 内の同名ファイル
+service-camouflage-openssh-client_1.1.0-1_amd64.deb	b55ec75f7daade2c020a0a274178772f825996d0a2aa25597c81929e88cef911	https://github.com/thinksyncs/nmap/releases/download/managed-openssh-v1.1.0/service-camouflage-openssh-client_1.1.0-1_amd64.deb
+service-camouflage-openssh-server_1.1.0-1_amd64.deb	07696e445d20b67ff28a9648ebd346d9be195b55477e322cf7cd0ade3647f212	https://github.com/thinksyncs/nmap/releases/download/managed-openssh-v1.1.0/service-camouflage-openssh-server_1.1.0-1_amd64.deb

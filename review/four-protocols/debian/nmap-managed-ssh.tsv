@@ -1,0 +1,6 @@
+phase	port	nmap_product	sshamble_session
+baseline	42977	OpenSSH	session_unknown
+name_only	42977	SSHTroll ssh honeypot	session_unknown
+notice_only	42977	OpenSSH	session_known_honeypots
+combined	42977	SSHTroll ssh honeypot	session_known_honeypots
+restored	42977	OpenSSH	session_unknown

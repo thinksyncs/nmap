@@ -1,0 +1,17 @@
+{
+  "tested_at_executor_utc": "2026-12-18T07:28:46Z",
+  "environment": "Debian GNU/Linux 13 amd64, non-root cloud worker",
+  "transport": "127.0.0.1 FTP passive binary",
+  "package": "service-camouflage",
+  "package_version": "1.6.0",
+  "deb_sha256": "12bcdc4be26b0020ef7893826ab9221434086281e50f3abfcf3ce69987593164",
+  "setup": "public .deb extracted locally; packaged normal profile selected; dedicated ProFTPD daemon",
+  "server": "ProFTPD Version 1.3.8c",
+  "bad_password_reply": 530,
+  "authenticated_stor": true,
+  "authenticated_retr": true,
+  "compared_bytes": 65536,
+  "retrieved_sha256": "a92f164eaf761f84a1a3080cb77177bdbe1d1b05ace51ed9de761d6f1da9df59",
+  "byte_identical": true,
+  "detector_run": false
+}

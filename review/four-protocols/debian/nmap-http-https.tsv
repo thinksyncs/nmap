@@ -1,0 +1,7 @@
+phase	transport	port	state	service	tunnel	product	version	method	confidence	extra
+active-stock-before	http	41880	open	http		lighttpd	1.4.79	probed	10	
+active-stock-before	https	41443	open	http	ssl	lighttpd	1.4.79	probed	10	
+active-with-native-origin	http	41880	open	honeypot		Dionaea Honeypot httpd		probed	10	
+active-with-native-origin	https	41443	open	honeypot	ssl	Dionaea Honeypot httpd		probed	10	
+active-stock-restored	http	41880	open	http		lighttpd	1.4.79	probed	10	
+active-stock-restored	https	41443	open	http	ssl	lighttpd	1.4.79	probed	10	

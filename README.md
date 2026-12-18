@@ -1,6 +1,17 @@
 # Honeypot camouflage for HTTP, HTTPS, SSH and FTP
 
-Service Camouflage lets a working service appear to Nmap as a honeypot. In the HTTP test, the web app kept serving requests while Nmap reported `Dionaea Honeypot httpd`. In the Debian SSH test, users could log in and transfer files over SFTP while Nmap reported `SSHTroll ssh honeypot`. Separate Windows Server tests cover HTTPS through Nginx and FTP with ProFTPD. [HTTPS results](https://github.com/thinksyncs/nmap/actions/runs/47664337450) · [FTP results](https://github.com/thinksyncs/nmap/actions/runs/47665191292)
+Service Camouflage lets a web, SSH or FTP service appear to Nmap as a honeypot while it handles real requests.
+
+## Four-protocol verification
+
+| Protocol | Application tests on Debian 13 amd64 (all passed) | Stock Nmap observations from separate tests |
+| --- | --- | --- |
+| HTTP | Wrong password returned 401. Authenticated GET returned 200 and the expected 4,096 bytes. | With camouflage active, Debian’s default lighttpd settings gave `lighttpd`. Adding the packaged lighttpd profile gave `Dionaea Honeypot httpd`. |
+| HTTPS | HAProxy terminated TLS 1.2 and 1.3. The payload matched over both. The client rejected a wrong hostname and an untrusted CA. | On Apple Silicon, Apache forwarding HTTP after TLS termination gave `ssl/unknown`. HAProxy forwarding decrypted bytes in TCP mode gave `Dionaea Honeypot httpd`. |
+| SSH | Managed OpenSSH accepted an enrolled key for command execution and a 4,096-byte SFTP round trip. It rejected an unregistered key. | Managed OpenSSH 1.1.0 gave `SSHTroll ssh honeypot`, then `OpenSSH` after rollback. The comment-only profile in native package 1.6.0 gave `OpenSSH` throughout. |
+| FTP | ProFTPD rejected a wrong password (530). An authenticated upload and download matched byte for byte (65,536 bytes). | The two Debian profiles gave `Dionaea honeypot ftpd` and `Nepenthes HoneyTrap fake vulnerable ftpd`. Restoring the default gave `ProFTPD`. |
+
+All four protocols also passed application tests on GitHub-hosted macOS (Apple Silicon and Intel) and Windows Server 2022 and 2025. The Mac tests used an external TLS endpoint and a separate ProFTPD installation. The Windows bundle used Nginx for TLS. **Physical Mac hardware is unverified.** The self-hosted job ended before a runner was assigned. [Verification logs and CI runs](review/four-protocols/README.md) · [Download the logs and Nmap XML](review/four-protocols/published-four-protocols-verification.zip?raw=true)
 
 ## Watch the demo
 
