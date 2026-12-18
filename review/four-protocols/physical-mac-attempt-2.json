@@ -1,0 +1,42 @@
+{
+  "github_response_date": "Fri, 18 Dec 2026 09:53:11 GMT",
+  "job": {
+    "conclusion": null,
+    "head_sha": "1b2bc02352d8406e9229aa51aa7072865acc6d7f",
+    "html_url": "https://github.com/thinksyncs/nmap/actions/runs/47651147604/job/155049874307",
+    "id": 155049874307,
+    "labels": [
+      "self-hosted",
+      "macOS"
+    ],
+    "run_attempt": 2,
+    "run_id": 47651147604,
+    "runner_id": 0,
+    "status": "queued",
+    "steps": []
+  },
+  "input_comparison": {
+    "checked_on": "Linux",
+    "public_revision": "9469e28f2d20d7d0809b0f356587b605dc8414d5",
+    "workflow_demo_revision": "d56847387682fdf250f397caf9f34843cf462ae6",
+    "identical_files": [
+      {
+        "path": "camouflage/downloads/install.sh",
+        "sha256": "ac48154834b6539838b97ec827fba240a80745d30f4306acebbe8794834ba6a7"
+      },
+      {
+        "path": "camouflage/downloads/basehttp-demo.zip",
+        "sha256": "0f41793cae7cfe59e945eca0320905fc58b706fe3eb070661cfd8a0966ec65fb"
+      },
+      {
+        "path": "camouflage/downloads/README-ja.md",
+        "sha256": "5c32c52a8266f0147d4028c139a72e0a4fa1de72e577a048f33865465a1be739"
+      }
+    ]
+  },
+  "physical_mac": {
+    "installation": "not_started",
+    "application_traffic": "unverified",
+    "nmap_classification": "unverified"
+  }
+}

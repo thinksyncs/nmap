@@ -11,7 +11,9 @@ Service Camouflage lets a web, SSH or FTP service appear to Nmap as a honeypot w
 | SSH | Managed OpenSSH accepted an enrolled key for command execution and a 4,096-byte SFTP round trip. It rejected an unregistered key. | Managed OpenSSH 1.1.0 gave `SSHTroll ssh honeypot`, then `OpenSSH` after rollback. The comment-only profile in native package 1.6.0 gave `OpenSSH` throughout. |
 | FTP | ProFTPD rejected a wrong password (530). An authenticated upload and download matched byte for byte (65,536 bytes). | The two Debian profiles gave `Dionaea honeypot ftpd` and `Nepenthes HoneyTrap fake vulnerable ftpd`. Restoring the default gave `ProFTPD`. |
 
-All four protocols also passed application tests on GitHub-hosted macOS (Apple Silicon and Intel) and Windows Server 2022 and 2025. The Mac tests used an external TLS endpoint and a separate ProFTPD installation. The Windows bundle used Nginx for TLS. **Physical Mac hardware is unverified.** The self-hosted job ended before a runner was assigned. [Verification logs and CI runs](review/four-protocols/README.md) · [Download the logs and Nmap XML](review/four-protocols/published-four-protocols-verification.zip?raw=true)
+All four protocols also passed application tests on GitHub-hosted macOS (Apple Silicon and Intel) and Windows Server 2022 and 2025. The Mac tests used an external TLS endpoint and a separate ProFTPD installation. The Windows bundle used Nginx for TLS. [Verification logs and CI runs](review/four-protocols/README.md) · [Download the logs and Nmap XML](review/four-protocols/published-four-protocols-verification.zip?raw=true)
+
+**Physical Mac hardware remains unverified for both application traffic and Nmap classification.** The macOS results above come from GitHub-hosted virtual machines. [Self-hosted Mac test status](review/four-protocols/README.md#physical-mac)
 
 ## Watch the demo
 
