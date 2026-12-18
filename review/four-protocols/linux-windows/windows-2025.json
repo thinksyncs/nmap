@@ -1,0 +1,224 @@
+{
+  "platform": "Microsoft Windows Server 2025 Datacenter 10.0.26100 64-bit",
+  "release": "basehttp-demo-windows-x64-bundle.zip",
+  "bundle_sha256": "10d1c6292e79d7507661b16b6c6fa68a4fe79ef1aac009135aadddf0728dc887",
+  "job": "https://github.com/thinksyncs/nmap/actions/runs/50294344699/job/155132139425",
+  "target": "127.0.0.1",
+  "nmap": "7.993",
+  "probe_sha256": "57cc029b3610a55124e35bf1cb4830010ecf19d678298bafbee2ed8482bb4239",
+  "xml_check": "https://github.com/thinksyncs/nmap/actions/runs/50295516267/attempts/2",
+  "application": {
+    "http": {
+      "passed": true,
+      "checks": {
+        "port": 18080,
+        "health_status": 200,
+        "cors_status": 204,
+        "unauthenticated_status": 401,
+        "login_status": 200,
+        "echo_status": 200,
+        "logout_status": 200,
+        "revoked_status": 401,
+        "bytes": 4096,
+        "sha256": "c8f5d0341d54d951a71b136e6e2afcb14d11ed8489a7ae126a8fee0df6ecf193"
+      }
+    },
+    "https": {
+      "passed": true,
+      "checks": {
+        "port": 39443,
+        "health_status": 200,
+        "cors_status": 204,
+        "unauthenticated_status": 401,
+        "login_status": 200,
+        "echo_status": 200,
+        "logout_status": 200,
+        "revoked_status": 401,
+        "bytes": 4096,
+        "sha256": "c8f5d0341d54d951a71b136e6e2afcb14d11ed8489a7ae126a8fee0df6ecf193",
+        "hostname_error": 62,
+        "untrusted_ca_error": 20,
+        "verify_private_ca": true,
+        "nginx": "nginx version: nginx/1.31.10",
+        "nginx_sha256": "920033401799d9e6abff5689aab0861f3ec25e5ef2b3e7a2a7e702d2d75f2391",
+        "config_sha256": "531d27a2712c43e86bf57761dd278b65e44277790c41cf716e984076d048817b",
+        "http_after_https_bytes": 4096,
+        "nginx_graceful_shutdown": true,
+        "exact_installed_nginx_and_configuration": true
+      }
+    },
+    "ssh_sftp": {
+      "passed": true,
+      "checks": [
+        {
+          "mode": "normal",
+          "port": 50082,
+          "status": "ready",
+          "unknown_key_rejected": true,
+          "wrong_host_key_rejected": true,
+          "directory_restricted": true,
+          "bytes": 4096,
+          "sha256": "c8f5d0341d54d951a71b136e6e2afcb14d11ed8489a7ae126a8fee0df6ecf193",
+          "matched_after_reconnect": true,
+          "matched_after_restart": false
+        },
+        {
+          "mode": "active",
+          "port": 50087,
+          "status": "ready",
+          "unknown_key_rejected": true,
+          "wrong_host_key_rejected": true,
+          "directory_restricted": true,
+          "bytes": 3072,
+          "sha256": "12adc9dff80688800f2f591f0da6ab2f8109d61d910697801f57669ec0d719d3",
+          "matched_after_reconnect": true,
+          "matched_after_restart": true
+        },
+        {
+          "mode": "normal",
+          "port": 50092,
+          "status": "ready",
+          "unknown_key_rejected": true,
+          "wrong_host_key_rejected": true,
+          "directory_restricted": true,
+          "bytes": 2048,
+          "sha256": "10fc3c51a152e90e5b90319b601d92ccf37290ef53c35ff92507687d8a911a08",
+          "matched_after_reconnect": true,
+          "matched_after_restart": true
+        }
+      ]
+    },
+    "ftp": {
+      "binary": "ProFTPD 1.3.9f; binary sha256=68b5d146808bb222b9eede5bd323385536283c85134160470c7af26f30329b0a; verified staging copy of the installed Cygwin-linked executable",
+      "checks": {
+        "normal": {
+          "port": 54623,
+          "wrong_login": 530,
+          "stor_retr_bytes": 65536,
+          "held": "pass",
+          "sha256": "993c8a8353d985d1d86c2ea304021965b881bb8a9e5834b7ef55ad99c559c5f1"
+        },
+        "active": {
+          "port": 54623,
+          "wrong_login": 530,
+          "stor_retr_bytes": 65536,
+          "held": "pass",
+          "sha256": "ea3f0758dace9f005faff69db8676cea6d369ae4495fb09201efffde9df111bf"
+        },
+        "nepenthes": {
+          "port": 54623,
+          "wrong_login": 530,
+          "stor_retr_bytes": 65536,
+          "held": "pass",
+          "sha256": "7ed14a0750210c10518c10a1bb9c4442d25d8c8ed202fb73a01c3b88c898b045"
+        },
+        "restored": {
+          "port": 54623,
+          "wrong_login": 530,
+          "stor_retr_bytes": 65536,
+          "held": "pass",
+          "sha256": "755961700c7fd68c61dd20bc54fa14c03e64c1162ac5329d393a656ae0dbc170"
+        }
+      }
+    }
+  },
+  "observations": {
+    "normal": {
+      "services": {
+        "http": {
+          "name": "unknown",
+          "conf": "3",
+          "method": "table"
+        },
+        "https": {
+          "tunnel": "ssl",
+          "name": "unknown",
+          "conf": "3",
+          "method": "table"
+        },
+        "ssh": {
+          "conf": "10",
+          "product": "AsyncSSH sshd",
+          "name": "ssh",
+          "version": "2.24.2",
+          "method": "probed"
+        }
+      },
+      "xml_sha256": "c7001df071894ee30717373066c416835e0d3d690f790c2189845080c4188ee3",
+      "application_before_and_after": {
+        "http_bytes": 4096,
+        "https_bytes": 4096,
+        "tls_wrong_host_error": 62,
+        "ssh_banner": "SSH-2.0-AsyncSSH_2.24.2",
+        "sftp_bytes": 4096,
+        "sftp_sha256": "c8f5d0341d54d951a71b136e6e2afcb14d11ed8489a7ae126a8fee0df6ecf193"
+      },
+      "policy_errors": 0
+    },
+    "active": {
+      "services": {
+        "http": {
+          "product": "Dionaea Honeypot httpd",
+          "name": "honeypot",
+          "conf": "10",
+          "method": "probed"
+        },
+        "https": {
+          "tunnel": "ssl",
+          "product": "Dionaea Honeypot httpd",
+          "name": "honeypot",
+          "conf": "10",
+          "method": "probed"
+        },
+        "ssh": {
+          "product": "SSHTroll ssh honeypot",
+          "name": "ssh",
+          "conf": "10",
+          "method": "probed"
+        }
+      },
+      "xml_sha256": "f97402c90557588645365e2f33ca87b19777c4f62a02b4ef67940ae30084a664",
+      "application_before_and_after": {
+        "http_bytes": 4096,
+        "https_bytes": 4096,
+        "tls_wrong_host_error": 62,
+        "ssh_banner": "SSH-2.0-SSHTroll",
+        "sftp_bytes": 4096,
+        "sftp_sha256": "c8f5d0341d54d951a71b136e6e2afcb14d11ed8489a7ae126a8fee0df6ecf193"
+      },
+      "policy_errors": 0
+    },
+    "restored": {
+      "services": {
+        "http": {
+          "name": "unknown",
+          "conf": "3",
+          "method": "table"
+        },
+        "https": {
+          "tunnel": "ssl",
+          "name": "unknown",
+          "conf": "3",
+          "method": "table"
+        },
+        "ssh": {
+          "conf": "10",
+          "product": "AsyncSSH sshd",
+          "name": "ssh",
+          "version": "2.24.2",
+          "method": "probed"
+        }
+      },
+      "xml_sha256": "07b747b020b4327aad57bc419fd43e408aa51a714d9c8c7dbb2dceaa8e086dcb",
+      "application_before_and_after": {
+        "http_bytes": 4096,
+        "https_bytes": 4096,
+        "tls_wrong_host_error": 62,
+        "ssh_banner": "SSH-2.0-AsyncSSH_2.24.2",
+        "sftp_bytes": 4096,
+        "sftp_sha256": "c8f5d0341d54d951a71b136e6e2afcb14d11ed8489a7ae126a8fee0df6ecf193"
+      },
+      "policy_errors": 0
+    }
+  }
+}

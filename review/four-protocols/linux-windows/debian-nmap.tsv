@@ -1,0 +1,13 @@
+protocol	phase	port	service	tunnel	product	reported_version	xml_sha256
+http	active-stock-before	41880	http	-	lighttpd	1.4.79	bad850feb9bbfdfddca7bc695237b84b42f3c8da4fadb282d509ccb68ff70484
+https	active-stock-before	41443	http	ssl	lighttpd	1.4.79	bad850feb9bbfdfddca7bc695237b84b42f3c8da4fadb282d509ccb68ff70484
+http	active-with-native-origin	41880	honeypot	-	Dionaea Honeypot httpd	-	00852bfad72222d3f58ff4bbe83fcf38dd2f748c6daa006ce39da9229b2fa777
+https	active-with-native-origin	41443	honeypot	ssl	Dionaea Honeypot httpd	-	00852bfad72222d3f58ff4bbe83fcf38dd2f748c6daa006ce39da9229b2fa777
+http	active-stock-restored	41880	http	-	lighttpd	1.4.79	da78d5228dc8eb3f93a70dfd676bf33056bcc3613b3daa0a820413424ed407b5
+https	active-stock-restored	41443	http	ssl	lighttpd	1.4.79	da78d5228dc8eb3f93a70dfd676bf33056bcc3613b3daa0a820413424ed407b5
+ssh	stock	24222	ssh	-	OpenSSH	10.0p2 Debian 7+deb13u4	aaeccbf9179328ce52a09ebce03b4ebf747c5c0d02b4ffc2caf37431ddefebdb
+ssh	managed	24222	ssh	-	SSHTroll ssh honeypot	-	984600f680cdb4f1007f4631b42c008c353c8f9df8ba490e5b0036f6c3a18d7e
+ftp	normal	59937	ftp	-	ProFTPD	-	f7c091afa89bb062fd09bde9fb79592b2d6e96ca3e858e749b8dc05f53647dd1
+ftp	active	59937	ftp	-	Dionaea honeypot ftpd	-	f4eedd4340272b145b7ee7abba6c4470b6601e1a5a81c1f44954f2db57847c9f
+ftp	nepenthes	59937	ftp	-	Nepenthes HoneyTrap fake vulnerable ftpd	-	e21448c59a1c7c7c53bbdbf129bc745939d31528271f564e4f2cfa65f9085f60
+ftp	restored	59937	ftp	-	ProFTPD	-	cc7248779909e56733a5ce3ecd11067c7c59d427d2e101e35db3b253fdfdc42e

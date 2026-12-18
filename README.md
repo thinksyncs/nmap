@@ -4,16 +4,22 @@ Service Camouflage lets a web, SSH or FTP service appear to Nmap as a honeypot w
 
 ## Four-protocol verification
 
-| Protocol | Application tests on Debian 13 amd64 (all passed) | Stock Nmap observations from separate tests |
-| --- | --- | --- |
-| HTTP | Wrong password returned 401. Authenticated GET returned 200 and the expected 4,096 bytes. | With camouflage active, Debian’s default lighttpd settings gave `lighttpd`. Adding the packaged lighttpd profile gave `Dionaea Honeypot httpd`. |
-| HTTPS | HAProxy terminated TLS 1.2 and 1.3. The payload matched over both. The client rejected a wrong hostname and an untrusted CA. | On Apple Silicon, Apache forwarding HTTP after TLS termination gave `ssl/unknown`. HAProxy forwarding decrypted bytes in TCP mode gave `Dionaea Honeypot httpd`. |
-| SSH | Managed OpenSSH accepted an enrolled key for command execution and a 4,096-byte SFTP round trip. It rejected an unregistered key. | Managed OpenSSH 1.1.0 gave `SSHTroll ssh honeypot`, then `OpenSSH` after rollback. The comment-only profile in native package 1.6.0 gave `OpenSSH` throughout. |
-| FTP | ProFTPD rejected a wrong password (530). An authenticated upload and download matched byte for byte (65,536 bytes). | The two Debian profiles gave `Dionaea honeypot ftpd` and `Nepenthes HoneyTrap fake vulnerable ftpd`. Restoring the default gave `ProFTPD`. |
+**All four application tests passed on Debian 13 amd64 and Windows Server 2022 and 2025 x64.** The last column shows how Nmap identified the local test services with camouflage active.
 
-All four protocols also passed application tests on GitHub-hosted macOS (Apple Silicon and Intel) and Windows Server 2022 and 2025. The Mac tests used an external TLS endpoint and a separate ProFTPD installation. The Windows bundle used Nginx for TLS. [Verification logs and CI runs](review/four-protocols/README.md) · [Download the logs and Nmap XML](review/four-protocols/published-four-protocols-verification.zip?raw=true)
+| Protocol | Debian traffic | Windows traffic | Nmap product with camouflage active |
+| --- | --- | --- | --- |
+| HTTP | Authenticated writes persisted. Wrong passwords returned 401. | Login, 4,096-byte echo and logout passed. Reusing the session returned 401. | `Dionaea Honeypot httpd` |
+| HTTPS | HAProxy served the expected bytes over TLS 1.2 and 1.3. | Bundled Nginx served the same 4,096-byte echo over TLS. | `Dionaea Honeypot httpd` |
+| SSH | Managed OpenSSH 1.1.0 ran a command and transferred 4,096 bytes over SFTP. | The AsyncSSH demo verified SFTP files after reconnecting. | `SSHTroll ssh honeypot` |
+| FTP | ProFTPD kept the connection open across reloads. Uploads and downloads matched. | The bundled ProFTPD transferred 65,536 bytes in each configuration. | `Dionaea honeypot ftpd` or `Nepenthes HoneyTrap fake vulnerable ftpd` by profile. Windows used a separate test build. |
 
-**Physical Mac hardware remains unverified for both application traffic and Nmap classification.** The macOS results above come from GitHub-hosted virtual machines. [Self-hosted Mac test status](review/four-protocols/README.md#physical-mac)
+On Debian, Nmap reported `lighttpd` for HTTP and HTTPS until we applied the packaged lighttpd profile. The SSH result applies to Managed OpenSSH. Earlier tests of the comment-only profile in native package 1.6.0 returned `OpenSSH`.
+
+On Windows, we measured FTP classification on Server 2022 using a separate build of ProFTPD 1.3.9f. The bundled executable passed transfer tests on both Windows versions. Its Nmap classification remains unverified.
+
+[Linux and Windows logs, baseline results and CI runs](review/four-protocols/README.md#linux-and-windows) · [Earlier logs and Nmap XML](review/four-protocols/published-four-protocols-verification.zip?raw=true)
+
+Earlier macOS tests ran on GitHub-hosted virtual machines. **[Physical Mac](review/four-protocols/README.md#physical-mac) traffic and Nmap results remain unverified.**
 
 ## Watch the demo
 

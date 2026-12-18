@@ -1,5 +1,21 @@
 # Four-protocol verification logs / 4プロトコルの検証ログ
 
+## Linux and Windows
+
+Debian 13 amd64 と GitHub ホストの Windows Server 2022・2025 x64 で、HTTP・HTTPS・SSH・FTP の実通信がすべて成功した。接続先は各試験機のループバック。Linux は Nmap 7.992SVN、Windows は 7.993 を使用した。両者の `nmap-service-probes` の SHA-256 は `57cc029b3610a55124e35bf1cb4830010ecf19d678298bafbee2ed8482bb4239` で一致した。[配布物の取得元とハッシュ](artifacts.tsv) · [再試験ログの SHA-256](linux-windows/SHA256SUMS)
+
+| 対象 | 実通信の確認内容 | Nmap の製品判定 |
+| --- | --- | --- |
+| Debian HTTP・HTTPS | [認証と TLS 1.2・1.3](linux-windows/debian-web.txt) で 4,096 バイトが一致。誤ったホスト名と未信頼の CA を拒否。[書き込みと再取得](linux-windows/debian-requests.tsv) も成功。 | ネイティブ 1.6.0 のプロキシを有効にしたまま、lighttpd の標準設定で `lighttpd`、配布設定で `Dionaea Honeypot httpd`、復元後に `lighttpd`。 |
+| Debian SSH | [通常版と Managed OpenSSH 1.1.0](linux-windows/debian-ssh.txt) で未登録鍵を拒否。登録鍵でコマンド実行と SFTP の往復に成功。 | 通常版は `OpenSSH`、Managed 版は `SSHTroll ssh honeypot`。別々の隔離環境で比較した。 |
+| Debian FTP | ProFTPD 1.3.8c で誤パスワードを 530 で拒否。[4条件の転送](linux-windows/debian-ftp.tsv) と [別実行での保存内容の照合](linux-windows/debian-ftp.json) に成功。 | 通常・復元後は `ProFTPD`。有効時は設定に応じて `Dionaea honeypot ftpd` または `Nepenthes HoneyTrap fake vulnerable ftpd`。 |
+| Windows HTTP・HTTPS・SSH | [Server 2022](linux-windows/windows-2022.json) と [Server 2025](linux-windows/windows-2025.json) で公開 ZIP をインストール。ログアウト後のアクセス、証明書エラー、未登録鍵を拒否。Nginx 経由の HTTPS と AsyncSSH の SFTP で内容が一致。 | 通常・復元後は HTTP が `unknown`、HTTPS が `ssl/unknown`（いずれも製品未特定）、SSH が `AsyncSSH sshd`。有効時は HTTP・HTTPS が `Dionaea Honeypot httpd`、SSH が `SSHTroll ssh honeypot`。 |
+| Windows FTP | 両 OS の公開 ZIP 同梱版で、4条件とも 65,536 バイトの送受信が一致。誤パスワードを 530 で拒否。 | [Server 2022 の比較用ビルド](linux-windows/windows-ftp.json) で Debian と同じ4条件の判定を確認。同じ ProFTPD 1.3.9f だが、同梱バイナリ自体の判定は未確認。 |
+
+[Debian の判定一覧と元 XML のハッシュ](linux-windows/debian-nmap.tsv) · [Windows 公開 ZIP の試験](https://github.com/thinksyncs/nmap/actions/runs/50294344699/attempts/1) · [Windows FTP の比較試験](https://github.com/thinksyncs/nmap/actions/runs/47665191292/attempts/2) · [Windows の XML 10件と試験記録の照合](https://github.com/thinksyncs/nmap/actions/runs/50295516267/attempts/2)
+
+## Earlier runs
+
 Debian 13 amd64 で公開版の実通信を再試験した。Nmap の欄は、各構成を標準 Nmap で別途測定した記録。通信先はいずれも試験機のループバック。配布物とインストール試験に使ったファイルは SHA-256 で照合した。[配布物の取得元とハッシュ](artifacts.tsv)
 
 | Debian の対象 | 実通信ログ | Nmap の判定記録 |

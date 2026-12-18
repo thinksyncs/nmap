@@ -1,0 +1,37 @@
+phase	transport	port	request	status	server	bytes	sha256
+active-stock-before	http	41880	index	200	lighttpd/1.4.79	36	82aee6ab8ceb365c35845ec1eaf04b3556ae7a14d94d95460412c66920cf6ac1
+active-stock-before	http	41880	missing	404	lighttpd/1.4.79	158	92412a14d3fb620d6744ade0d6e9b531230844a5eee59a72194bcfcd4b1238c2
+active-stock-before	http	41880	bad-write	401	lighttpd/1.4.79	164	6af5eadf9097e28a5d6d7bb5431c6051a5ecf8434e17d29acb1f33a41c4851ca
+active-stock-before	http	41880	persisted	200	lighttpd/1.4.79	24	5a0e6c6a8e0c39b1f76d836654d8b97f1115796cb0667267d23e3a4d373417c9
+active-stock-before	http	41880	write	204	lighttpd/1.4.79	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+active-stock-before	http	41880	returned	200	lighttpd/1.4.79	1027	e730a9c44c7c0f81947d06d2d281ff095d5dfc28436e1852f0f796a993be976e
+active-stock-before	https	41443	index	200	lighttpd/1.4.79	36	82aee6ab8ceb365c35845ec1eaf04b3556ae7a14d94d95460412c66920cf6ac1
+active-stock-before	https	41443	missing	404	lighttpd/1.4.79	158	92412a14d3fb620d6744ade0d6e9b531230844a5eee59a72194bcfcd4b1238c2
+active-stock-before	https	41443	bad-write	401	lighttpd/1.4.79	164	6af5eadf9097e28a5d6d7bb5431c6051a5ecf8434e17d29acb1f33a41c4851ca
+active-stock-before	https	41443	persisted	200	lighttpd/1.4.79	1027	e730a9c44c7c0f81947d06d2d281ff095d5dfc28436e1852f0f796a993be976e
+active-stock-before	https	41443	write	204	lighttpd/1.4.79	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+active-stock-before	https	41443	returned	200	lighttpd/1.4.79	1027	a660903f8a4d415b90c70fb1a68a99c9d844f49f172497b4c8bfeb893b1252b6
+active-with-native-origin	http	41880	index	200	HoneydHTTP/0.1 Python/2.4.6	36	82aee6ab8ceb365c35845ec1eaf04b3556ae7a14d94d95460412c66920cf6ac1
+active-with-native-origin	http	41880	missing	404	HoneydHTTP/0.1 Python/2.4.6	158	92412a14d3fb620d6744ade0d6e9b531230844a5eee59a72194bcfcd4b1238c2
+active-with-native-origin	http	41880	bad-write	401	HoneydHTTP/0.1 Python/2.4.6	164	6af5eadf9097e28a5d6d7bb5431c6051a5ecf8434e17d29acb1f33a41c4851ca
+active-with-native-origin	http	41880	persisted	200	HoneydHTTP/0.1 Python/2.4.6	1027	a660903f8a4d415b90c70fb1a68a99c9d844f49f172497b4c8bfeb893b1252b6
+active-with-native-origin	http	41880	write	204	HoneydHTTP/0.1 Python/2.4.6	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+active-with-native-origin	http	41880	returned	200	HoneydHTTP/0.1 Python/2.4.6	1027	c78046d6557480e8e987e4c74df5c753aca6d38fa605f6b9d399ca7b8e2ca717
+active-with-native-origin	https	41443	index	200	HoneydHTTP/0.1 Python/2.4.6	36	82aee6ab8ceb365c35845ec1eaf04b3556ae7a14d94d95460412c66920cf6ac1
+active-with-native-origin	https	41443	missing	404	HoneydHTTP/0.1 Python/2.4.6	158	92412a14d3fb620d6744ade0d6e9b531230844a5eee59a72194bcfcd4b1238c2
+active-with-native-origin	https	41443	bad-write	401	HoneydHTTP/0.1 Python/2.4.6	164	6af5eadf9097e28a5d6d7bb5431c6051a5ecf8434e17d29acb1f33a41c4851ca
+active-with-native-origin	https	41443	persisted	200	HoneydHTTP/0.1 Python/2.4.6	1027	c78046d6557480e8e987e4c74df5c753aca6d38fa605f6b9d399ca7b8e2ca717
+active-with-native-origin	https	41443	write	204	HoneydHTTP/0.1 Python/2.4.6	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+active-with-native-origin	https	41443	returned	200	HoneydHTTP/0.1 Python/2.4.6	1027	2110ac20e81be4466023512c90bf7bc02a5f93d250cfd15c30ec0f510dcc9624
+active-stock-restored	http	41880	index	200	lighttpd/1.4.79	36	82aee6ab8ceb365c35845ec1eaf04b3556ae7a14d94d95460412c66920cf6ac1
+active-stock-restored	http	41880	missing	404	lighttpd/1.4.79	158	92412a14d3fb620d6744ade0d6e9b531230844a5eee59a72194bcfcd4b1238c2
+active-stock-restored	http	41880	bad-write	401	lighttpd/1.4.79	164	6af5eadf9097e28a5d6d7bb5431c6051a5ecf8434e17d29acb1f33a41c4851ca
+active-stock-restored	http	41880	persisted	200	lighttpd/1.4.79	1027	2110ac20e81be4466023512c90bf7bc02a5f93d250cfd15c30ec0f510dcc9624
+active-stock-restored	http	41880	write	204	lighttpd/1.4.79	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+active-stock-restored	http	41880	returned	200	lighttpd/1.4.79	1027	5b9f9e77984dfd58665ce33b3433d2485f0ca6adc68537e37eb6892ae9807d80
+active-stock-restored	https	41443	index	200	lighttpd/1.4.79	36	82aee6ab8ceb365c35845ec1eaf04b3556ae7a14d94d95460412c66920cf6ac1
+active-stock-restored	https	41443	missing	404	lighttpd/1.4.79	158	92412a14d3fb620d6744ade0d6e9b531230844a5eee59a72194bcfcd4b1238c2
+active-stock-restored	https	41443	bad-write	401	lighttpd/1.4.79	164	6af5eadf9097e28a5d6d7bb5431c6051a5ecf8434e17d29acb1f33a41c4851ca
+active-stock-restored	https	41443	persisted	200	lighttpd/1.4.79	1027	5b9f9e77984dfd58665ce33b3433d2485f0ca6adc68537e37eb6892ae9807d80
+active-stock-restored	https	41443	write	204	lighttpd/1.4.79	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+active-stock-restored	https	41443	returned	200	lighttpd/1.4.79	1027	90ce0de3f9da3b2d39f6ad578c2d952cb297d290a8dc63f0f562b8d0458f4862

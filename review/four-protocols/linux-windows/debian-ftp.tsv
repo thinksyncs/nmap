@@ -1,0 +1,5 @@
+phase	port	listener_pid	on_disk	before_reload	after_reload	wrong_login	bytes	sha256	held_client_port
+normal	59937	14654	normal	ProFTPD Server (LocalFTP) [127.0.0.1]	ProFTPD Server (LocalFTP) [127.0.0.1]	530	65536	39218b9d4aa830c3dd8d16f849f045e04a2df7ab903b5d4e88c0831dc4d547b7	51908
+active	59937	14654	active	ProFTPD Server (LocalFTP) [127.0.0.1]	Welcome to the ftp service	530	1021	8ad2731e14e38c782ee911922b5d31b0944cee30790a97eb19c71fd0d38eb8f9	51908
+nepenthes	59937	14654	nepenthes	Welcome to the ftp service	---freeFTPd 1.0---warFTPd 1.65---	530	65536	2ca0e34b25cfe64b04d65d3bc372a097679e06ce85a3387b7178c05133610ca4	51908
+restored	59937	14654	normal	---freeFTPd 1.0---warFTPd 1.65---	ProFTPD Server (LocalFTP) [127.0.0.1]	530	1021	85dfe3fd6e842c723f4c3eeb3a1eb4bab5ea47bc55818a078d0794f2ccfc1e6a	51908

@@ -1,0 +1,30 @@
+Debian 13 amd64	service-camouflage 1.6.0
+package_sha256	12bcdc4be26b0020ef7893826ab9221434086281e50f3abfcf3ce69987593164
+transport	HTTP/1.1 on IPv4 loopback; separate HAProxy TLS frontend to packaged HTTP frontend to lighttpd
+mode	active
+lighttpd/1.4.79 (ssl) - a light and fast webserver
+HAProxy version 3.0.11-1+deb13u5 2026/11/18 - https://haproxy.org/
+origin_config	default
+protocol	port	wrong_password_status	authenticated_status	missing_status	bytes	payload_sha256
+http	50777	401	200	404	4096	d67e6e6afe4c815e0e1d0d82595f60005f68a5ddceac179e97c5305d9cc32118
+https	52085	401	200	404	4096	d67e6e6afe4c815e0e1d0d82595f60005f68a5ddceac179e97c5305d9cc32118
+TLS 1.2	verified hostname and test CA; authenticated payload matched
+TLS 1.3	verified hostname and test CA; authenticated payload matched
+wrong_hostname	curl 60
+untrusted_test_CA	curl 60
+result	PASS
+Debian 13 amd64	service-camouflage 1.6.0
+package_sha256	12bcdc4be26b0020ef7893826ab9221434086281e50f3abfcf3ce69987593164
+transport	HTTP/1.1 on IPv4 loopback; separate HAProxy TLS frontend to packaged HTTP frontend to lighttpd
+mode	active
+lighttpd/1.4.79 (ssl) - a light and fast webserver
+HAProxy version 3.0.11-1+deb13u5 2026/11/18 - https://haproxy.org/
+origin_config	packaged
+protocol	port	wrong_password_status	authenticated_status	missing_status	bytes	payload_sha256
+http	51865	401	200	404	4096	12f765a3621b7b088dbfb56a4e1ca49d41abf8937d61d7ee708359a525360f8a
+https	40589	401	200	404	4096	12f765a3621b7b088dbfb56a4e1ca49d41abf8937d61d7ee708359a525360f8a
+TLS 1.2	verified hostname and test CA; authenticated payload matched
+TLS 1.3	verified hostname and test CA; authenticated payload matched
+wrong_hostname	curl 60
+untrusted_test_CA	curl 60
+result	PASS

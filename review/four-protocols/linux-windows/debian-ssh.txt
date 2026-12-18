@@ -1,0 +1,15 @@
+[stock]
+openssh-server 1:10.0p1-7+deb13u4
+service-camouflage-openssh-client 1.1.0-1
+service-camouflage-openssh-server 1.1.0-1
+unenrolled public key: rejected
+enrolled public key: authenticated, remote pwd matched account directory
+sftp_upload_download_bytes=4096 sha256=a88bdfb9b14b98ece401b442cfc70fb1e50919972920b1c087e33c11fc7907d6 match=true
+
+[managed]
+openssh-server 1:10.0p1-7+deb13u4
+service-camouflage-openssh-client 1.1.0-1
+service-camouflage-openssh-server 1.1.0-1
+unenrolled public key: rejected
+enrolled public key: authenticated, remote pwd matched account directory
+sftp_upload_download_bytes=4096 sha256=4158929160b719a96e4a34c8ccda0884c962b93090f4d3263112e8c43808fb35 match=true
