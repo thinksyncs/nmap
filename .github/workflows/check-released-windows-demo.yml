@@ -1,0 +1,89 @@
+name: Verify the released Windows demo on loopback
+on:
+  push:
+    branches: [verify/released-windows-protocols]
+    paths: ['.github/workflows/check-released-windows-demo.yml']
+permissions: {}
+jobs:
+  verify:
+    runs-on: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [windows-2022, windows-2025]
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Verify the public bundle and install the demo
+        id: install
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'release.zip'
+          $release = 'https://github.com/thinksyncs/nmap/releases/download/windows-demo/basehttp-demo-windows-x64-bundle.zip'
+          curl.exe -qfsSL --retry 3 --max-time 90 $release -o $zip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $digest = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($digest -ne '10d1c6292e79d7507661b16b6c6fa68a4fe79ef1aac009135aadddf0728dc887') { throw 'Release SHA-256 mismatch' }
+          $os = Get-CimInstance Win32_OperatingSystem
+          Write-Host "::notice title=Release check::$($os.Caption) $($os.Version) $($os.OSArchitecture) SHA-256=$digest"
+          $bundle = Join-Path $env:RUNNER_TEMP 'bundle'
+          Expand-Archive -LiteralPath $zip -DestinationPath $bundle
+          & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "$bundle/install.ps1" -WithSsh -InstallDirectory "$env:RUNNER_TEMP/demo"
+          exit $LASTEXITCODE
+
+      - name: Run the installed HTTP, HTTPS, SSH and SFTP application tests
+        run: |
+          $demo = Join-Path $env:RUNNER_TEMP 'demo'
+          $tls = Join-Path $env:RUNNER_TEMP 'demo-tls'
+          & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "$demo/prepare-https.ps1" -Directory $tls
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$demo/.ssh-venv/Scripts/python.exe" -I -B "$demo/camouflage/tests/check_windows_demo.py" --demo $demo --lua "$demo/liblua/lua.exe" --report "$env:RUNNER_TEMP/app.json" --bundled-nginx --nginx-directory $tls
+          exit $LASTEXITCODE
+
+      - name: Prepare the Cygwin runtime
+        id: cygwin
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        uses: cygwin/cygwin-install-action@cbd7f4df4203f563b16dee7511c809e08742504a
+        with:
+          install-dir: ${{ runner.temp }}/cygwin-demo
+          add-to-path: 'false'
+          packages: openssl libcrypt2
+
+      - name: Exercise the shipped FTP binary
+        if: ${{ !cancelled() && steps.cygwin.outcome == 'success' }}
+        run: |
+          $demo = Join-Path $env:RUNNER_TEMP 'demo'
+          & "$demo/.ssh-venv/Scripts/python.exe" -I -B "$demo/ftp-demo/check.py" --cygwin-root "$env:RUNNER_TEMP/cygwin-demo" --self-test
+          exit $LASTEXITCODE
+
+      - name: Run the existing web and SSH loopback regression with the shipped Nginx
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          $source = 'https://raw.githubusercontent.com/thinksyncs/nmap/4d5c307afa414c2f9ebeef18612bde2ee89cc55a/tools/qa'
+          $checks = @{
+            'windows-native/check_demo.py' = '5698bb464d7003cc0ab6a092a0560948b3a7e13aa0f452e5c2bab5fc05d37256'
+            'windows-observer/observe_demo.py' = '8d108d84e6178f16d603de1ab9fad1b14b0da960786ef4dcd82f2ce2ac7d81a5'
+            'windows-observer/observer.ps1' = '59d72c065d92063eb3ae3b7d734b53992c91974f18113a6f965754dc78a3586b'
+          }
+          foreach ($file in $checks.Keys) {
+            curl.exe -qfsSL --retry 3 --max-time 60 --create-dirs "$source/$file" -o $file
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if ((Get-FileHash -LiteralPath $file).Hash -ne $checks[$file]) { throw "Unexpected $file" }
+          }
+          . ./windows-observer/observer.ps1
+          if (!$env:TEST_NMAP) { throw $env:TEST_NMAP_REASON }
+          $demo = Join-Path $env:RUNNER_TEMP 'demo'
+          & "$demo/.ssh-venv/Scripts/python.exe" -I -B ./windows-observer/observe_demo.py --demo $demo --nginx "$demo/nginx/nginx.exe" --output "$env:RUNNER_TEMP/windows-inventory"
+          exit $LASTEXITCODE
+
+      - name: Save the application report and original observations
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: released-demo-${{ matrix.image }}
+          path: |
+            ${{ runner.temp }}/app.json
+            ${{ runner.temp }}/windows-inventory/*.xml
+            ${{ runner.temp }}/windows-inventory/inventory.json
+          if-no-files-found: error
