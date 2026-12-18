@@ -1,0 +1,74 @@
+name: Check Windows reports against the original XML
+on:
+  push:
+    branches: [verify/released-windows-protocols]
+    paths: ['.github/workflows/verify-protocol-reports.yml']
+permissions:
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Download the released demo reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          run-id: 50294344699
+          github-token: ${{ github.token }}
+          pattern: released-demo-windows-*
+          path: reports
+      - name: Download the FTP compatibility reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          run-id: 47665191292
+          github-token: ${{ github.token }}
+          name: windows-ftp-stock-inventory
+          path: reports/ftp
+      - name: Verify checksums and print concise observations
+        shell: pwsh
+        run: |
+          $rows = Get-ChildItem -Path reports -Filter '*.xml' -File -Recurse
+          if ($rows.Count -lt 7) { throw "Incomplete reports" }
+          foreach ($row in $rows) {
+            $phase = $row.BaseName
+            $hash = (Get-FileHash -LiteralPath $row.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            [xml]$document = Get-Content -LiteralPath $row.FullName -Raw
+            $run = $document.nmaprun
+            if ($run.version -ne '7.993' -or $run.runstats.finished.exit -ne 'success' -or $run.host.address.addr -ne '127.0.0.1') {
+              throw "Unexpected report"
+            }
+            $inventory = Join-Path $row.DirectoryName 'inventory.json'
+            $services = @{}
+            if (Test-Path -LiteralPath $inventory) {
+              $record = Get-Content -LiteralPath $inventory -Raw | ConvertFrom-Json
+              $observation = $record.phases.$phase
+              if (!$record.passed -or $observation.policy_errors -ne 0 -or $hash -ne $observation.inventory.xml_sha256) {
+                throw "Invalid web or SSH receipt"
+              }
+              $platform = $row.Directory.Parent.Name
+              foreach ($name in 'http','https','ssh') {
+                $port = $record.ports.$name
+                $service = $document.SelectSingleNode("/nmaprun/host/ports/port[@portid='$port']/service")
+                if (!$service) { throw "Missing service in XML" }
+                $services[$name] = @{}
+                foreach ($key in 'name','tunnel','product','version','method','conf') {
+                  $value = $service.GetAttribute($key)
+                  if ($value -ne [string]$observation.inventory.rows.$name.service.$key) { throw "XML mismatch" }
+                  if ($value) { $services[$name][$key] = $value }
+                }
+              }
+              $result = @{before=$observation.before; after=$observation.after; probe_sha256=$record.probe_sha256}
+            } else {
+              $record = Get-Content -LiteralPath (Join-Path $row.DirectoryName "$phase.json") -Raw | ConvertFrom-Json
+              if ($hash -ne $record.xml_sha256 -or $record.application_after -ne 'pass' -or $run.host.ports.port.service.product -ne $record.product) {
+                throw "Invalid FTP receipt"
+              }
+              $platform = 'ftp'
+              $services.ftp = $record.product
+              $result = @{after=$record.application_after; probe_sha256=$record.probes_sha256}
+            }
+            $result.xml_sha256 = $hash
+            $result.services = $services
+            $json = $result | ConvertTo-Json -Depth 8 -Compress
+            Write-Host "::notice title=$platform ${phase}::$json"
+          }
