@@ -20,6 +20,25 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  selector-model:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check the selector model and its negative controls
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 "https://codeload.github.com/$GITHUB_REPOSITORY/tar.gz/$GITHUB_SHA" -o source.tar.gz
+          tar -xzf source.tar.gz --strip-components=1 --wildcards '*/camouflage/native/managed-openssh/formal/*'
+          npm install --prefix "$RUNNER_TEMP/quint" --ignore-scripts --no-fund --no-audit @informalsystems/quint@0.35.1
+          export PATH="$RUNNER_TEMP/quint/node_modules/.bin:$PATH"
+          export QUINT_HOME="$RUNNER_TEMP/quint-home"
+          mkdir -p "$QUINT_HOME/apalache-dist-0.62.4"
+          curl -fsSL --retry 3 https://github.com/apalache-mc/apalache/releases/download/v0.62.4/apalache.tgz -o apalache.tgz
+          echo '8ac8488422c30d552735bae11b92a2d014d8e02e8608702acc08f9a2d8a9abb2  apalache.tgz' | sha256sum -c -
+          tar -xzf apalache.tgz -C "$QUINT_HOME/apalache-dist-0.62.4"
+          bash camouflage/native/managed-openssh/formal/verify.sh
+
   packages:
     runs-on: ubuntu-24.04
     outputs:
@@ -71,6 +90,9 @@ jobs:
           bash camouflage/native/managed-openssh/prepare-debian.sh "$WORK" 2>&1 | tee "$LOGS/debian-build.log" || rc=$?
           if [[ -d $WORK/report ]]; then printf '%s\n' "$GITHUB_SHA" > "$WORK/report/revision.txt"; fi
           exit "$rc"
+
+      - name: Check both selector roles during an update and on query errors
+        run: bash camouflage/native/managed-openssh/tests/test-selector.sh
 
       - name: Build the managed SSH client and session worker
         run: |
@@ -132,7 +154,7 @@ jobs:
 
   release:
     if: github.event_name == 'push' && github.ref == 'refs/tags/managed-openssh-v1.1.0'
-    needs: packages
+    needs: [packages, selector-model]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

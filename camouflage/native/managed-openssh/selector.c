@@ -49,13 +49,16 @@ static bool version_matches(void)
     }
     close(ends[1]);
     size_t used = 0;
+    bool eof = false;
     char output[sizeof(expected)];
     while (started && used < sizeof(output)) {
         ssize_t n = read(ends[0], output + used, sizeof(output) - used);
         if (n == -1 && errno == EINTR)
             continue;
-        if (n <= 0)
+        if (n <= 0) {
+            eof = n == 0;
             break;
+        }
         used += (size_t)n;
     }
     close(ends[0]);
@@ -67,7 +70,7 @@ static bool version_matches(void)
     }
     return sigaction(SIGCHLD, &old_chld, NULL) == 0 && waited != -1 &&
         WIFEXITED(status) && WEXITSTATUS(status) == 0 &&
-        used == sizeof(expected) - 1 && memcmp(output, expected, used) == 0;
+        eof && used == sizeof(expected) - 1 && memcmp(output, expected, used) == 0;
 }
 
 // Return the actual verified file descriptor: a concurrent package replacement
@@ -118,7 +121,10 @@ int main(int argc, char **argv)
         if (match) {
             int fd = open_verified(qualified, QUALIFIED_DIGEST);
             if (fd != -1) {
-                fexecve(fd, argv, environ);
+                // dpkg may have changed revisions while we hashed the files,
+                // even if their bytes match. Recheck with the worker pinned.
+                if (version_matches())
+                    fexecve(fd, argv, environ);
                 close(fd);
             }
         }
