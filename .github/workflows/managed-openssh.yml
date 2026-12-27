@@ -31,7 +31,10 @@ jobs:
           curl -fsSL --retry 3 "https://codeload.github.com/$GITHUB_REPOSITORY/tar.gz/$GITHUB_SHA" -o source.tar.gz
           tar -xzf source.tar.gz --strip-components=1 --wildcards '*/camouflage/native/managed-openssh/formal/*'
           npm install --prefix "$RUNNER_TEMP/quint" --ignore-scripts --no-fund --no-audit @informalsystems/quint@0.35.1
-          export PATH="$RUNNER_TEMP/quint/node_modules/.bin:$PATH"
+          # Apalache 0.62.4 uses Java 21 class files. Ubuntu defaults to 17.
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$RUNNER_TEMP/quint/node_modules/.bin:$PATH"
+          java -version
           export QUINT_HOME="$RUNNER_TEMP/quint-home"
           mkdir -p "$QUINT_HOME/apalache-dist-0.62.4"
           curl -fsSL --retry 3 https://github.com/apalache-mc/apalache/releases/download/v0.62.4/apalache.tgz -o apalache.tgz
