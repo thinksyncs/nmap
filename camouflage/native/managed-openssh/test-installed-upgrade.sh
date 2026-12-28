@@ -28,7 +28,10 @@ listener_pid=
 session_pid=
 cleanup() {
     local status=$?
-    if ((status)); then tail -40 "$scratch/server.log" 2>/dev/null >&2 || true; fi
+    if ((status)); then
+        if [[ -f $scratch/server.log ]]; then tail -40 "$scratch/server.log" >&2 || true; fi
+        if [[ -f $scratch/reject.log ]]; then tail -5 "$scratch/reject.log" >&2 || true; fi
+    fi
     if [[ -n $session_pid ]]; then kill "$session_pid" 2>/dev/null || true; wait "$session_pid" || true; fi
     if [[ -n $listener_pid ]]; then kill "$listener_pid" 2>/dev/null || true; wait "$listener_pid" || true; fi
     rm -rf -- "$scratch"
@@ -165,6 +168,10 @@ SUMS
     printf '%s\n' "$server_config" > "$enrollment"
     "$refresh" --check
     probe previous-1.1.0 managed
+    # Three rapid rounds of intentional rejections from the same loopback
+    # client can trigger sshd's PerSourcePenalties. Let the first two rounds
+    # expire before testing the upgraded pair. Keep the default policy intact.
+    sleep 16
 fi
 "${apt[@]}" install "$new_dir"/service-camouflage-openssh-{client,server}_*.deb
 for i in "${!managed[@]}"; do [[ $(version "${managed[i]}") == "installed ${new[i]}" ]]; done
