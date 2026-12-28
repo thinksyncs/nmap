@@ -37,16 +37,18 @@ Earlier macOS tests ran on GitHub-hosted virtual machines. **[Physical Mac](revi
 | What do you want to do? | Start here |
 | --- | --- |
 | Check service status and verification results with a local MCP client on Debian 13 amd64 | [Read-only MCP setup](camouflage/mcp/README.md) · [日本語の設定手順](camouflage/mcp/README-ja.md) |
-| Use a real OpenSSH server with clients you manage on Debian 13 amd64 | [Managed OpenSSH 1.1.0 downloads](https://github.com/thinksyncs/nmap/releases/tag/managed-openssh-v1.1.0) · [Setup](camouflage/native/managed-openssh/README.md) · [日本語の導入・復元手順](camouflage/native/managed-openssh/README-ja.md) |
+| Use a real OpenSSH server with clients you manage on Debian 13 amd64 | [Managed OpenSSH 1.1.1 downloads](https://github.com/thinksyncs/nmap/releases/tag/managed-openssh-v1.1.1) · [Setup](camouflage/native/managed-openssh/README.md) · [日本語の導入・復元手順](camouflage/native/managed-openssh/README-ja.md) |
 | Try the HTTP, HTTPS, SSH and FTP demos on Windows x64 | [Windows demo download and setup](https://github.com/thinksyncs/nmap/releases/tag/windows-demo) |
 | Configure an HTTP proxy, an SSH profile or an FTP service on Debian 13 amd64 | [Native package 1.6.0](https://raw.githubusercontent.com/thinksyncs/nmap/ec950189098c1d0a80d59f267a31c94169a9edf9/camouflage/downloads/service-camouflage_1.6.0_amd64.deb) · [English overview](https://github.com/thinksyncs/nmap/blob/feat/native-service-package/README.md) · [日本語の設定手順](https://github.com/thinksyncs/nmap/blob/feat/native-service-package/camouflage/native/README.md) |
 | Try camouflage locally on Linux or macOS | [HTTP and SSH demo](#try-the-local-demo) · [日本語のデモ手順](camouflage/downloads/README-ja.md) |
 
 ## Managed OpenSSH
 
-Use the managed client on every device or job that connects to the dedicated listener. Install and test `ssh-managed` **before** enabling the server profile. Stock clients can omit the request that prevents additional sessions when the server identifies itself as `SSHTroll`. Upgrade the managed packages to 1.1.0 and register the dedicated listener once so Debian can update OpenSSH independently. A server on an unqualified build uses Debian’s stock session program. A managed client on an unqualified build stops before connecting. [Upgrade an existing 1.0.0 installation](camouflage/native/managed-openssh/README.md#upgrade-an-existing-100-installation)
+Install and test `ssh-managed` on every device and job **before** enabling the dedicated listener’s profile. Stock clients can omit the request that prevents additional sessions when the server identifies itself as `SSHTroll`.
 
-In the release test, Nmap identified the active server as `SSHTroll ssh honeypot` and identified it as `OpenSSH` after rollback. SSH, SFTP and the additional-session protection worked with the enrolled client in all five configurations. [Measurements](https://github.com/thinksyncs/nmap/releases/download/managed-openssh-v1.1.0/managed-openssh-evidence-1.1.0.zip)
+[Upgrade from 1.1.0 or 1.0.0](camouflage/native/managed-openssh/README.md#upgrade-an-existing-installation). Version 1.1.1 rechecks the Debian package version after verifying the files and rejects incomplete or failed package queries. If the installed build cannot be verified, the server uses Debian’s stock session program and the managed client stops before connecting.
+
+In the release test, Nmap identified the active server as `SSHTroll ssh honeypot` and identified it as `OpenSSH` after rollback. SSH, SFTP and the additional-session protection worked with the enrolled client in all five configurations. [Measurements](https://github.com/thinksyncs/nmap/releases/download/managed-openssh-v1.1.1/managed-openssh-evidence-1.1.1.zip)
 
 ## Try the local demo
 

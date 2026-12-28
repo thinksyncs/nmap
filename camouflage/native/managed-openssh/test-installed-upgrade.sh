@@ -3,8 +3,8 @@
 set -euo pipefail
 export LC_ALL=C DEBIAN_FRONTEND=noninteractive
 umask 077
-if [[ $# != 1 || $1 != /* || $EUID != 0 || ! -f /.dockerenv && ! -f /run/.containerenv ]]; then
-    echo 'Usage inside a disposable Debian 13 amd64 container: test-installed-upgrade.sh ABSOLUTE_NEW_PACKAGE_DIR' >&2
+if [[ ( $# != 1 && ( $# != 2 || $2 != --via-1.1.0 ) ) || $1 != /* || $EUID != 0 || ! -f /.dockerenv && ! -f /run/.containerenv ]]; then
+    echo 'Usage inside a disposable Debian 13 amd64 container: test-installed-upgrade.sh ABSOLUTE_NEW_PACKAGE_DIR [--via-1.1.0]' >&2
     exit 2
 fi
 . /etc/os-release
@@ -147,11 +147,34 @@ probe() {
     printf '%s: port=%s Debian=%s identification="%s" SSH=ok session-guard=ok SFTP=16384 wrong-key=denied wrong-host=denied\n' "$phase" "$port" "$(version openssh-server)" "$ident"
 }
 probe legacy managed
+enrollment=/etc/service-camouflage/managed-sshd-listeners
+refresh=/usr/lib/service-camouflage/openssh/refresh-listeners
+# Release tags also exercise the previous public selectors on the same port.
+# Regular builds retain the direct upgrade from the bundled 1.0.0 packages.
+if [[ ${2-} == --via-1.1.0 ]]; then
+    for package in "${managed[@]}"; do
+        deb=${package}_1.1.0-1_amd64.deb
+        curl -fsSL --retry 3 "https://github.com/thinksyncs/nmap/releases/download/managed-openssh-v1.1.0/$deb" -o "$deb"
+    done
+    sha256sum --check <<'SUMS'
+b55ec75f7daade2c020a0a274178772f825996d0a2aa25597c81929e88cef911  service-camouflage-openssh-client_1.1.0-1_amd64.deb
+07696e445d20b67ff28a9648ebd346d9be195b55477e322cf7cd0ade3647f212  service-camouflage-openssh-server_1.1.0-1_amd64.deb
+SUMS
+    "${apt[@]}" install ./service-camouflage-openssh-{client,server}_1.1.0-1_amd64.deb
+    for package in "${managed[@]}"; do [[ $(version "$package") == 'installed 1.1.0-1' ]]; done
+    printf '%s\n' "$server_config" > "$enrollment"
+    "$refresh" --check
+    probe previous-1.1.0 managed
+fi
 "${apt[@]}" install "$new_dir"/service-camouflage-openssh-{client,server}_*.deb
+for i in "${!managed[@]}"; do [[ $(version "${managed[i]}") == "installed ${new[i]}" ]]; done
 probe migrated managed
 # Enroll only the dedicated listener. Debian's default ssh.service is untouched.
-printf '%s\n' "$server_config" > /etc/service-camouflage/managed-sshd-listeners
-refresh=/usr/lib/service-camouflage/openssh/refresh-listeners
+if [[ ${2-} == --via-1.1.0 ]]; then
+    cmp <(printf '%s\n' "$server_config") "$enrollment"
+else
+    printf '%s\n' "$server_config" > "$enrollment"
+fi
 "$refresh" --check
 sleep 60 &
 unrelated=$!

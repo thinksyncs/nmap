@@ -19,9 +19,9 @@ mkdir "$stage/evidence"
 receipts=$stage/evidence
 for component in client server; do
     package=service-camouflage-openssh-$component
-    deb=${package}_1.1.0-1_amd64.deb
+    deb=${package}_1.1.1-1_amd64.deb
     [[ $(dpkg-deb -f "$packages/$deb" Package) == "$package" ]]
-    [[ $(dpkg-deb -f "$packages/$deb" Version) == 1.1.0-1 ]]
+    [[ $(dpkg-deb -f "$packages/$deb" Version) == 1.1.1-1 ]]
     [[ $(dpkg-deb -f "$packages/$deb" Architecture) == amd64 ]]
     dpkg-deb -x "$packages/$deb" "$stage/$component"
     binary=ssh-managed

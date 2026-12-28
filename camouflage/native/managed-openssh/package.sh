@@ -17,9 +17,9 @@ if [[ -L $output || ( -e $output && ! -d $output ) ]] ||
 fi
 
 base_version='1:10.0p1-7+deb13u4'
-version=1.1.0-1
-# Default archive timestamps to the 1.1.0-1 packaging date (2026-12-07 UTC).
-export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-1796601600}
+version=1.1.1-1
+# Default archive timestamps to the 1.1.1-1 packaging date (2026-12-28 UTC).
+export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-1798416000}
 [[ $(dpkg --print-architecture) == amd64 ]] || { echo 'Build the packages on Debian amd64.' >&2; exit 1; }
 for package in openssh-client openssh-server; do
     if [[ $(dpkg-query -W -f='${Status} ${Version}' "$package") != "install ok installed $base_version" ]]; then
