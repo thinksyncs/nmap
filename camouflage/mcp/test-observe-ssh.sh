@@ -26,14 +26,18 @@ install -d -m 0700 -o observer-test-user account
 for key in host client; do ssh-keygen -q -t ed25519 -f "$work/$key" -N ''; done
 install -m 0600 -o observer-test-user client.pub account/authorized_keys
 awk '{print "observer-fixture", $1, $2}' host.pub > pinned
-port=$(perl -MIO::Socket::INET -e 'my $s=IO::Socket::INET->new(LocalAddr=>"127.0.0.1",Listen=>1) or die $!; print $s->sockport')
-cat > "$config" <<CONF
+fixture_port() {
+    perl -MIO::Socket::INET -e 'my $s=IO::Socket::INET->new(LocalAddr=>"127.0.0.1",Listen=>1) or die $!; print $s->sockport'
+}
+listener_config() {
+    local port=$1 pid_file=$2 host_key=$3 authorized=$4 worker=$5
+    cat <<CONF
 Port $port
 ListenAddress 127.0.0.1
-PidFile /run/mcp-observer-test.pid
-HostKey $work/host
-AuthorizedKeysFile $work/account/authorized_keys
-SshdSessionPath /usr/lib/service-camouflage/openssh/sshd-session-managed
+PidFile $pid_file
+HostKey $host_key
+AuthorizedKeysFile $authorized
+SshdSessionPath $worker
 AllowUsers observer-test-user
 PermitRootLogin no
 PasswordAuthentication no
@@ -45,10 +49,21 @@ PermitUserEnvironment no
 DisableForwarding yes
 Subsystem sftp internal-sftp
 CONF
+}
+port=$(fixture_port)
+listener_config "$port" /run/mcp-observer-test.pid "$work/host" "$work/account/authorized_keys" \
+    /usr/lib/service-camouflage/openssh/sshd-session-managed > "$config"
 /usr/sbin/sshd -D -e -f "$config" 2>listener.log &
 listener=$!
 client_pid=
-trap 'if [[ -n $client_pid ]]; then kill "$client_pid" 2>/dev/null || true; fi; kill "$listener" 2>/dev/null || true' EXIT
+recovery_pid=
+cleanup() {
+    local pid
+    for pid in "$client_pid" "$recovery_pid" "$listener"; do
+        if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || true; fi
+    done
+}
+trap cleanup EXIT
 for ((i=0; i<100; i++)); do [[ -s /run/mcp-observer-test.pid ]] && break; sleep .05; done
 [[ $(cat /run/mcp-observer-test.pid) == "$listener" ]]
 touch "$enrollment"
@@ -120,10 +135,10 @@ RPC
 }
 export LISTENER=$listener
 MANAGED=0 STOCK=0 observe
-opts=(-F /dev/null -o "Port=$port" -o BatchMode=yes -o IdentitiesOnly=yes -o IdentityAgent=none
+common=(-F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o IdentityAgent=none
       -o StrictHostKeyChecking=yes -o UpdateHostKeys=no -o GlobalKnownHostsFile=/dev/null
-      -o "UserKnownHostsFile=$work/pinned" -o HostKeyAlias=observer-fixture -o CertificateFile=none
-      -o ControlMaster=no -o ControlPath=none)
+      -o CertificateFile=none -o ControlMaster=no -o ControlPath=none)
+opts=("${common[@]}" -o "Port=$port" -o "UserKnownHostsFile=$work/pinned" -o HostKeyAlias=observer-fixture)
 session() {
     local client=$1 which=$2
     local extra=()
@@ -137,6 +152,7 @@ session() {
     kill "$client_pid"; wait "$client_pid" || true; client_pid=''
 }
 base=$(dpkg-query -W -f='${Version}' openssh-server)
+printf 'Debian OpenSSH before update %s\n' "$base"
 if [[ $base == '1:10.0p1-7+deb13u4' ]]; then
     session /usr/bin/ssh-managed managed
 else
@@ -150,8 +166,11 @@ fi
 if [[ ${1-} == --backports ]]; then
     # Simulate a scheduler on this isolated host. Only the job runs SFTP.
     # The check runs as the same ordinary user and sees no job configuration.
+    job_check() {
+        "${unpriv[@]}" --clear-groups -- /usr/bin/service-camouflage-mcp --check-ssh-client > check.json
+    }
     backup_job() {
-        "${unpriv[@]}" --clear-groups -- /usr/bin/service-camouflage-mcp --check-ssh-client > check.json || return $?
+        job_check || return $?
         "${unpriv[@]}" --clear-groups -- /usr/bin/sftp -q -b - -S /usr/bin/ssh-managed \
             "${opts[@]}" -i "$work/job-key" -o RequestNoMoreSessions=yes observer-test-user@127.0.0.1 \
             <<< 'put job-input last-backup'
@@ -161,16 +180,51 @@ if [[ ${1-} == --backports ]]; then
     head -c 16384 /dev/urandom > job-input
     chmod 0644 job-input
     if [[ $base == '1:10.0p1-7+deb13u4' ]]; then
+        # Include process startup and file hashing. This measures only the
+        # preflight on this runner, not network time or operator effort.
+        "${unpriv[@]}" --clear-groups -- perl -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e '
+            my @ms;
+            for (1..21) {
+                my $start = clock_gettime(CLOCK_MONOTONIC);
+                open my $check, "-|", "/usr/bin/service-camouflage-mcp", "--check-ssh-client" or die $!;
+                my $line = <$check>;
+                close $check or die "client preflight failed";
+                push @ms, 1000 * (clock_gettime(CLOCK_MONOTONIC) - $start);
+            }
+            @ms = sort { $a <=> $b } @ms;
+            printf "Local check elapsed time on this runner, 21 trials, median %.2f ms, maximum %.2f ms\n", $ms[10], $ms[20];
+        '
         backup_job
         cmp job-input account/last-backup
         cp job-input previous-input
         echo 'Verified scheduled SFTP input was stored intact (16384 bytes).'
+
+        # A supported host can resume its normal job after reinstalling the
+        # verified add-on. Do not downgrade or replace Debian OpenSSH.
+        deb=/tmp/packages/service-camouflage-openssh-client_1.1.1-1_amd64.deb
+        echo "ba01161ebedd31844004df625cb466647578b2706f1d8843ed911dcb5dceb150  $deb" | sha256sum -c -
+        dpkg --remove service-camouflage-openssh-client > remove.log
+        head -c 16384 /dev/urandom > job-input
+        status=0
+        backup_job || status=$?
+        [[ $status == 2 ]]
+        grep -Fq '"selector_reason":"managed_client_package_absent"' check.json
+        cmp previous-input account/last-backup
+        dpkg -i "$deb" > reinstall.log
+        backup_job
+        grep -Fq '"selector_prediction":"managed_eligible"' check.json
+        cmp job-input account/last-backup
+        cp job-input previous-input
+        echo 'Verified missing managed client (exit 2), same-version reinstall and fresh SFTP backup (exit 0, 16384 bytes).'
+    else
+        echo 'SKIP eligible client timing and reinstall. The installed Debian version is outside qualification.'
     fi
     version=$(apt-cache -t trixie-backports policy openssh-server | awk '$1=="Candidate:" {print $2}')
     [[ $version == *~bpo13+* ]]
     DEBIAN_FRONTEND=noninteractive apt-get -y --no-download --no-remove --no-install-recommends \
         install "openssh-server=$version" "openssh-client=$version" "openssh-sftp-server=$version" > upgrade.log
-    printf 'next run\n' > job-input
+    printf 'Debian OpenSSH after update %s\n' "$(dpkg-query -W -f='${Version}' openssh-server)"
+    head -c 16384 /dev/urandom > job-input
     status=0
     backup_job || status=$?
     [[ $status == 1 ]]
@@ -182,5 +236,47 @@ if [[ ${1-} == --backports ]]; then
     fi
     echo 'Verified the scheduled job reported a blocked run without changing the destination.'
     session /usr/bin/ssh stock
+
+    # Model an operator-approved recovery outside backup_job. This second
+    # loopback endpoint allows only SFTP and has its own host and client keys.
+    for key in recovery-host recovery-key; do ssh-keygen -q -t ed25519 -f "$work/$key" -N ''; done
+    chown nobody recovery-key
+    awk '{print "recovery-fixture", $1, $2}' recovery-host.pub > recovery-pinned
+    chmod 0644 recovery-pinned
+    install -m 0600 -o observer-test-user recovery-key.pub account/recovery_authorized_keys
+    recovery_port=$(fixture_port)
+    [[ $recovery_port != "$port" ]]
+    listener_config "$recovery_port" "$work/recovery.pid" "$work/recovery-host" "$work/account/recovery_authorized_keys" \
+        /usr/lib/openssh/sshd-session > recovery.conf
+    echo 'ForceCommand internal-sftp' >> recovery.conf
+    /usr/sbin/sshd -D -e -f "$work/recovery.conf" 2>recovery.log &
+    recovery_pid=$!
+    for ((i=0; i<100; i++)); do [[ -s recovery.pid ]] && break; sleep .05; done
+    [[ $(cat recovery.pid) == "$recovery_pid" ]]
+    install -d -m 0700 -o nobody readback
+    recovery_sftp() {
+        "${unpriv[@]}" --clear-groups -- /usr/bin/sftp -q -b - -S /usr/bin/ssh "${common[@]}" \
+            -o "Port=$recovery_port" -o "UserKnownHostsFile=$work/recovery-pinned" -o HostKeyAlias=recovery-fixture \
+            -i "$work/recovery-key" observer-test-user@127.0.0.1
+    }
+    reconcile() {
+        # This fixture has a single writer. Check the destination directly
+        # so an SFTP failure can never be mistaken for a missing backup.
+        if [[ ! -e account/missed-backup ]]; then
+            recovery_sftp <<< 'put job-input missed-backup'
+        fi
+        recovery_sftp <<< 'get missed-backup readback/result'
+        cmp job-input readback/result
+    }
+    reconcile
+    first=$(stat -c '%i:%y:%z' account/missed-backup)
+    reconcile
+    [[ $(stat -c '%i:%y:%z' account/missed-backup) == "$first" ]]
+    if [[ -f previous-input ]]; then cmp previous-input account/last-backup; fi
+    status=0
+    job_check || status=$?
+    [[ $status == 1 ]]
+    grep -Fq '"selector_prediction":"would_stop"' check.json
+    echo 'Verified separate stock SFTP recovery (16384 bytes), fresh readback and no duplicate write. Managed job remains blocked (exit 1).'
 fi
 echo 'Verified enrollment, idle observation and actual authenticated session worker selection.'

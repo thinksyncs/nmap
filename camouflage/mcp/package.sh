@@ -30,8 +30,9 @@ Version: $version
 Architecture: amd64
 Section: admin
 Priority: optional
-Maintainer: Service Camouflage contributors <maintainers@localhost>
 Homepage: https://github.com/thinksyncs/nmap
+Bugs: https://github.com/thinksyncs/nmap/commit/0f945cadd2b5ee9792a096f2b3b297a5abc035d3#comments
+Maintainer: Service Camouflage contributors <maintainers@localhost>
 Description: Read-only Service Camouflage MCP tools over standard input and output
  Query service status and inspect published verification evidence as an
  ordinary user. Launch from a local MCP client or check the installed
