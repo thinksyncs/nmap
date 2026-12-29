@@ -1,0 +1,61 @@
+name: Verify the published MCP 0.2.0 downloads
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/verify-service-mcp-release.yml'
+      - 'README.md'
+      - 'camouflage/mcp/README*.md'
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      TAG: service-mcp-v0.2.0
+      REVISION: f4d39c84249a60953329f04e52bab8c07d97ba9b
+      DEB: service-camouflage-mcp_0.2.0-1_amd64.deb
+    steps:
+      - name: Check all three download guides and fetch their public assets
+        run: |
+          set -euo pipefail
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          for doc in README.md camouflage/mcp/README.md camouflage/mcp/README-ja.md; do
+            curl -fsSL --retry 3 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/$doc" -o guide
+            for file in "$DEB" verification.txt SHA256SUMS provenance.jsonl; do
+              grep -Fq "($base/$file)" guide
+            done
+          done
+          for file in "$DEB" verification.txt SHA256SUMS provenance.jsonl; do
+            curl -fsSL --retry 3 "$base/$file" -o "$file"
+          done
+      - name: Verify the signed subjects before reading or installing the package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for file in "$DEB" SHA256SUMS verification.txt; do
+            gh attestation verify "$file" --bundle provenance.jsonl --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/service-mcp.yml" \
+              --source-ref "refs/tags/$TAG" --source-digest "$REVISION" --deny-self-hosted-runners
+          done
+          sha256sum -c SHA256SUMS
+          grep -Fx "Revision $REVISION" verification.txt
+          grep -Fx "Ref refs/tags/$TAG" verification.txt
+          test "$(dpkg-deb -f "$DEB" Version)" = 0.2.0-1
+      - name: Follow the installation and removal sequence in an isolated Debian 13 container
+        run: |
+          docker run --rm --network none --security-opt no-new-privileges \
+            --mount "type=bind,src=$PWD/$DEB,dst=/tmp/check.deb,readonly" debian:trixie-slim sh -ec '
+              apt-get -y --no-remove install /tmp/check.deb
+              status=0
+              setpriv --reuid=nobody --regid=nogroup --clear-groups --bounding-set=-all \
+                --inh-caps=-all --ambient-caps=-all service-camouflage-mcp --check-ssh-client > result || status=$?
+              test "$status" -eq 2
+              grep -F managed_client_package_absent result
+              apt-get -y remove service-camouflage-mcp
+              test ! -e /usr/bin/service-camouflage-mcp
+            '

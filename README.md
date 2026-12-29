@@ -38,11 +38,21 @@ Earlier macOS tests ran on GitHub-hosted virtual machines. **[Physical Mac](revi
 
 | What do you want to do? | Start here |
 | --- | --- |
-| Check a scheduled job’s local SSH client or read service status on Debian 13 amd64 | [MCP 0.2.0 source build and client check](camouflage/mcp/README.md) · [日本語の設定手順](camouflage/mcp/README-ja.md) |
+| Check a scheduled job’s local SSH client or read service status on Debian 13 amd64 | [MCP 0.2.0 downloads](https://github.com/thinksyncs/nmap/releases/tag/service-mcp-v0.2.0) · [Setup and recovery](camouflage/mcp/README.md) · [日本語の導入・復旧手順](camouflage/mcp/README-ja.md) |
 | Use a real OpenSSH server with clients you manage on Debian 13 amd64 | [Managed OpenSSH 1.1.1 downloads](https://github.com/thinksyncs/nmap/releases/tag/managed-openssh-v1.1.1) · [Setup](camouflage/native/managed-openssh/README.md) · [日本語の導入・復元手順](camouflage/native/managed-openssh/README-ja.md) |
 | Try the HTTP, HTTPS, SSH and FTP demos on Windows x64 | [Windows demo download and setup](https://github.com/thinksyncs/nmap/releases/tag/windows-demo) |
 | Configure an HTTP proxy, an SSH profile or an FTP service on Debian 13 amd64 | [Native package 1.6.0](https://raw.githubusercontent.com/thinksyncs/nmap/ec950189098c1d0a80d59f267a31c94169a9edf9/camouflage/downloads/service-camouflage_1.6.0_amd64.deb) · [English overview](https://github.com/thinksyncs/nmap/blob/feat/native-service-package/README.md) · [日本語の設定手順](https://github.com/thinksyncs/nmap/blob/feat/native-service-package/camouflage/native/README.md) |
 | Try camouflage locally on Linux or macOS | [HTTP and SSH demo](#try-the-local-demo) · [日本語のデモ手順](camouflage/downloads/README-ja.md) |
+
+## Service Camouflage MCP 0.2.0
+
+Download the [Debian package](https://github.com/thinksyncs/nmap/releases/download/service-mcp-v0.2.0/service-camouflage-mcp_0.2.0-1_amd64.deb), [signed build provenance](https://github.com/thinksyncs/nmap/releases/download/service-mcp-v0.2.0/provenance.jsonl), [checksums](https://github.com/thinksyncs/nmap/releases/download/service-mcp-v0.2.0/SHA256SUMS) and [test record](https://github.com/thinksyncs/nmap/releases/download/service-mcp-v0.2.0/verification.txt) together. [Verify the signature before installing](camouflage/mcp/README.md#install-or-upgrade-to-020).
+
+Run `service-camouflage-mcp --check-ssh-client` as the job user. Exit 0 means local files match, 1 predicts a stop before connecting, and 2 means the check could not confirm eligibility. Monitor the actual transfer separately.
+
+In the [release test](https://github.com/thinksyncs/nmap/actions/runs/52556384734), reinstalling a missing client restored a 16,384-byte backup. After a Debian upgrade the client stayed blocked. A separate SFTP endpoint recovered the missed file without a duplicate write. The local check took a median 6.73 ms across 21 trials on that runner.
+
+[Support and update policy](SUPPORT.md) · [Compare operational costs with incident losses](review/operational-impact/README.md)
 
 ## Managed OpenSSH
 
