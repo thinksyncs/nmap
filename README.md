@@ -4,7 +4,7 @@ Service Camouflage lets a web, SSH or FTP service appear to Nmap as a honeypot w
 
 ## Four-protocol verification
 
-**All four application tests passed on Debian 13 amd64 and Windows Server 2022 and 2025 x64.** The last column shows how Nmap identified the local test services with camouflage active.
+**All four application tests passed on Debian 13 amd64 and Windows Server 2022 and 2025 x64.** This earlier comparison used Managed OpenSSH 1.1.0 on Debian. [1.1.1 has separate SSH results](#managed-openssh). The last column shows Nmap’s local classifications. These tests did not measure whether attacks decreased.
 
 | Protocol | Debian traffic | Windows traffic | Nmap product with camouflage active |
 | --- | --- | --- | --- |
@@ -34,9 +34,11 @@ Earlier macOS tests ran on GitHub-hosted virtual machines. **[Physical Mac](revi
 
 ## Choose a package
 
+**Before downloading Managed OpenSSH 1.1.1**, check that both ends run Debian 13 amd64 with OpenSSH package `1:10.0p1-7+deb13u4`. Keep a separate administrative login and enroll every device and job that uses the dedicated listener. If a Debian update changes the client version, **new `ssh-managed` jobs stop until a compatible release is available**. Keep critical backups on a separate, verified route if they cannot wait.
+
 | What do you want to do? | Start here |
 | --- | --- |
-| Check service status and verification results with a local MCP client on Debian 13 amd64 | [Read-only MCP setup](camouflage/mcp/README.md) · [日本語の設定手順](camouflage/mcp/README-ja.md) |
+| Check a scheduled job’s local SSH client or read service status on Debian 13 amd64 | [MCP 0.2.0 source build and client check](camouflage/mcp/README.md) · [日本語の設定手順](camouflage/mcp/README-ja.md) |
 | Use a real OpenSSH server with clients you manage on Debian 13 amd64 | [Managed OpenSSH 1.1.1 downloads](https://github.com/thinksyncs/nmap/releases/tag/managed-openssh-v1.1.1) · [Setup](camouflage/native/managed-openssh/README.md) · [日本語の導入・復元手順](camouflage/native/managed-openssh/README-ja.md) |
 | Try the HTTP, HTTPS, SSH and FTP demos on Windows x64 | [Windows demo download and setup](https://github.com/thinksyncs/nmap/releases/tag/windows-demo) |
 | Configure an HTTP proxy, an SSH profile or an FTP service on Debian 13 amd64 | [Native package 1.6.0](https://raw.githubusercontent.com/thinksyncs/nmap/ec950189098c1d0a80d59f267a31c94169a9edf9/camouflage/downloads/service-camouflage_1.6.0_amd64.deb) · [English overview](https://github.com/thinksyncs/nmap/blob/feat/native-service-package/README.md) · [日本語の設定手順](https://github.com/thinksyncs/nmap/blob/feat/native-service-package/camouflage/native/README.md) |
@@ -44,11 +46,11 @@ Earlier macOS tests ran on GitHub-hosted virtual machines. **[Physical Mac](revi
 
 ## Managed OpenSSH
 
-Install and test `ssh-managed` on every device and job **before** enabling the dedicated listener’s profile. Stock clients can omit the request that prevents additional sessions when the server identifies itself as `SSHTroll`.
+In the [1.1.1 release test](https://github.com/thinksyncs/nmap/releases/download/managed-openssh-v1.1.1/managed-openssh-evidence-1.1.1.zip), SSH and SFTP passed in all five configurations. The logs confirmed that the enrolled client sent the request to block additional sessions and the server received it. Nmap reported `SSHTroll ssh honeypot` with the profile active and `OpenSSH` after rollback.
 
-[Upgrade from 1.1.0 or 1.0.0](camouflage/native/managed-openssh/README.md#upgrade-an-existing-installation). Version 1.1.1 rechecks the Debian package version after verifying the files and rejects incomplete or failed package queries. If the installed build cannot be verified, the server uses Debian’s stock session program and the managed client stops before connecting.
+During the [Debian upgrade test](https://github.com/thinksyncs/nmap/releases/download/managed-openssh-v1.1.1/installed-upgrade.log), an existing session stayed connected. New SSH and SFTP tests used the stock client after both ends updated. The managed client stopped before connecting. [Upgrade from 1.1.0 or 1.0.0](camouflage/native/managed-openssh/README.md#upgrade-an-existing-installation) · [Check scheduled jobs after updates](camouflage/native/managed-openssh/README.md#apply-future-debian-updates)
 
-In the release test, Nmap identified the active server as `SSHTroll ssh honeypot` and identified it as `OpenSSH` after rollback. SSH, SFTP and the additional-session protection worked with the enrolled client in all five configurations. [Measurements](https://github.com/thinksyncs/nmap/releases/download/managed-openssh-v1.1.1/managed-openssh-evidence-1.1.1.zip)
+Check [Managed OpenSSH builds](https://github.com/thinksyncs/nmap/actions/workflows/managed-openssh.yml) and [published packages](https://github.com/thinksyncs/nmap/releases) for supported Debian revisions. There is no guaranteed turnaround for a new compatible build.
 
 ## Try the local demo
 

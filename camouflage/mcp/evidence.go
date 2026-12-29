@@ -6,7 +6,7 @@ import "time"
 // This reporting window never enables a profile or authorizes an operation.
 const evidenceMaxAgeDays = 30
 const projectURL = "https://github.com/thinksyncs/nmap"
-const managedRelease = projectURL + "/releases/download/managed-openssh-v1.1.0/"
+const managedRelease = projectURL + "/releases/download/managed-openssh-v"
 
 type evidenceSource struct {
 	URL    string `json:"url"`
@@ -19,6 +19,28 @@ type testRecord struct {
 	Versions     map[string]string `json:"tested_versions"`
 	Observations []string          `json:"observations"`
 	Sources      []evidenceSource  `json:"sources"`
+}
+
+// Both archives contain these observations. Keep the actual test versions
+// fixed below even if the local qualification policy changes in a later build.
+var sshObservations = []string{
+	"The enrolled client authenticated using a public key, executed a command and transferred 65,536 bytes over SFTP.",
+	"The server rejected an incorrect client key and the client rejected a mismatched pinned host key.",
+	"The logs recorded no-more-sessions sent and received on single-use command and idle connections. An explicitly multiplexed connection permitted additional sessions.",
+	"Nmap reported OpenSSH on baseline and rollback, and SSHTroll ssh honeypot with the managed worker.",
+	"After the tested upgrade to Debian 1:10.6p2-1~bpo13+1 an existing connection survived. New SSH and SFTP sessions used the stock client and worker. The managed client refused to connect.",
+}
+
+var previousSSHRecord = testRecord{
+	TestedAt:     "2026-12-07T14:46:59Z",
+	Scope:        "Debian 13 amd64 dedicated loopback listener and enrolled managed client",
+	Versions:     map[string]string{"managed_packages": "1.1.0-1", "debian_openssh": "1:10.0p1-7+deb13u4", "nmap": "7.992SVN", "source_revision": "c9544259765e71df1275a80285ec184aa5590201"},
+	Observations: sshObservations,
+	Sources: []evidenceSource{
+		{URL: projectURL + "/actions/runs/47845266777/attempts/1"},
+		{managedRelease + "1.1.0/managed-openssh-evidence-1.1.0.zip", "f32fe33dd9627facc9c1f1b44d300a4e79eab5b6839baff5f4218ef4baa9458e"},
+		{managedRelease + "1.1.0/installed-upgrade.log", "02d0a6fe3f20cd6e880c7b1688d7201248d7f8c3649c2ae013d8bbe46a02d443"},
+	},
 }
 
 // Records are bundled with the program. MCP arguments cannot select a URL or
@@ -46,20 +68,14 @@ var testRecords = map[string]testRecord{
 		Sources: []evidenceSource{{URL: projectURL + "/actions/runs/47664337450/attempts/1"}, {URL: projectURL + "/actions/runs/47664864862/attempts/1"}},
 	},
 	"ssh": {
-		TestedAt: "2026-12-07T14:46:59Z",
-		Scope:    "Debian 13 amd64 dedicated loopback listener and enrolled managed client",
-		Versions: map[string]string{"managed_packages": managedVersion, "debian_openssh": reviewedOpenSSH, "nmap": "7.992SVN", "source_revision": "c9544259765e71df1275a80285ec184aa5590201"},
-		Observations: []string{
-			"The enrolled client authenticated using a public key, executed a command and transferred 65,536 bytes over SFTP.",
-			"The server rejected an incorrect client key and the client rejected a mismatched pinned host key.",
-			"The enrolled client requested no-more-sessions on single-use command and idle connections. An explicitly multiplexed connection permitted additional sessions.",
-			"Nmap reported OpenSSH on baseline and rollback, and SSHTroll ssh honeypot with the managed worker.",
-			"During the tested upgrade to Debian 1:10.6p2-1~bpo13+1 the dedicated listener reloaded, the server used the stock worker, an existing connection survived, and new stock SSH and SFTP sessions succeeded. The unqualified managed client refused to connect.",
-		},
+		TestedAt:     "2026-12-28T15:27:13Z",
+		Scope:        "Debian 13 amd64 dedicated loopback listener and enrolled managed client, including migration from 1.0.0 through 1.1.0 to 1.1.1",
+		Versions:     map[string]string{"managed_packages": "1.1.1-1", "debian_openssh": "1:10.0p1-7+deb13u4", "nmap": "7.992SVN", "source_revision": "717d1545f84a7473db5855a3bcf42912056d9fb9"},
+		Observations: sshObservations,
 		Sources: []evidenceSource{
-			{URL: projectURL + "/actions/runs/47845266777/attempts/1"},
-			{managedRelease + "managed-openssh-evidence-1.1.0.zip", "f32fe33dd9627facc9c1f1b44d300a4e79eab5b6839baff5f4218ef4baa9458e"},
-			{managedRelease + "installed-upgrade.log", "02d0a6fe3f20cd6e880c7b1688d7201248d7f8c3649c2ae013d8bbe46a02d443"},
+			{URL: projectURL + "/actions/runs/52324371868/attempts/2"},
+			{managedRelease + "1.1.1/managed-openssh-evidence-1.1.1.zip", "9d85a8f5f98f563ab0875f5011016d43f073ca1ad580a520b7e2e12c7e4294de"},
+			{managedRelease + "1.1.1/installed-upgrade.log", "69288f3ebc97444948311221ff72caea77018fefdbbedf65d331e4fbbe4ee326"},
 		},
 	},
 	"ftp": {
@@ -85,14 +101,21 @@ type evidenceReport struct {
 }
 
 func verificationResults(service string) any {
-	prediction := ""
+	var server sshQualification
 	if service == "ssh" {
-		prediction = sshFileEligibility().Prediction
+		server = sshFileEligibility()
 	}
-	return reportFromRecord(service, testRecords[service], time.Now(), prediction)
+	return reportFromRecord(service, historicalRecord(service, server.ManagedVersion), time.Now(), server)
 }
 
-func reportFromRecord(service string, record testRecord, now time.Time, sshPrediction string) evidenceReport {
+func historicalRecord(service, installedVersion string) testRecord {
+	if service == "ssh" && installedVersion == previousSSHRecord.Versions["managed_packages"] {
+		return previousSSHRecord
+	}
+	return testRecords[service]
+}
+
+func reportFromRecord(service string, record testRecord, now time.Time, server sshQualification) evidenceReport {
 	report := evidenceReport{
 		Service: service, MaxAgeDays: evidenceMaxAgeDays, Freshness: "unverified",
 		BuildBinding: "unverified", HostProtections: "unverified",
@@ -111,10 +134,12 @@ func reportFromRecord(service string, record testRecord, now time.Time, sshPredi
 	}
 	// Even an exact match of the installed server build says nothing about
 	// which process serves a connection or how a remote client is configured.
-	if service == "ssh" {
-		switch sshPrediction {
+	if service == "ssh" && server.ManagedVersion != "" && server.ManagedVersion == record.Versions["managed_packages"] {
+		switch server.Prediction {
 		case "managed_eligible":
-			report.BuildBinding = "matches_tested_server_files"
+			if server.OpenSSHVersion != "" && server.OpenSSHVersion == record.Versions["debian_openssh"] {
+				report.BuildBinding = "matches_tested_server_files"
+			}
 		case "stock_fallback":
 			report.BuildBinding = "outside_managed_qualification"
 		}

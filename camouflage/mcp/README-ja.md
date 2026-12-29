@@ -2,16 +2,33 @@
 
 [English](README.md)
 
-Debian 13 amd64 のローカル MCP クライアントから、SSH で観測したワーカー、次の接続で選ばれる見込みのワーカー、HTTP・HTTPS・SSH・FTP の公開試験結果を照会できます。通信は標準入出力です。待受ポート、外部コマンドを実行する機能、偽装を切り替える機能はありません。
+Debian 13 amd64 で、定期ジョブが使う `ssh-managed` が検証済みの版と一致するか確認できます。MCP 経由でも同じ結果を照会できます。通信は標準入出力だけです。ネットワーク接続、外部コマンドの実行、SSH 設定の変更は行いません。
 
-## 導入
+## Debian 更新後にジョブの実行端末を確認する
 
-[0.1.0 のリリース](https://github.com/thinksyncs/nmap/releases/tag/service-mcp-v0.1.0)から Debian パッケージと `SHA256SUMS` を同じフォルダーに保存し、照合してから導入します。
+**このソースの 0.2.0** は Managed OpenSSH 1.1.0 と 1.1.1 に対応します。[旧版 0.1.0](https://github.com/thinksyncs/nmap/releases/tag/service-mcp-v0.1.0) は 1.1.0 のサーバーだけに対応し、クライアントの確認機能はありません。0.2.0 をビルドする場合は Linux 上で Go 1.23 以上、Bash、`dpkg-deb` を用意し、`camouflage/mcp` で次を実行します。Go の標準ライブラリのみを使います。
 
 ```sh
-sha256sum -c SHA256SUMS
-sudo apt install --no-remove ./service-camouflage-mcp_0.1.0-1_amd64.deb
+go test -buildvcs=false ./...
+bash package.sh ./dist
+sudo apt install --no-remove ./dist/service-camouflage-mcp_0.2.0-1_amd64.deb
 ```
+
+**ジョブを実行する端末**で、普段そのジョブを動かす一般ユーザーとして次を実行します。MCP クライアントは不要です。判定、理由、確認できた版を JSON で1件出力します。
+
+```sh
+/usr/bin/service-camouflage-mcp --check-ssh-client
+```
+
+| 終了コード | 判定 | 次にすること |
+| --- | --- | --- |
+| 0 | `managed_eligible` | この端末の版とファイルは一致しています。新規接続と、次のジョブの出力を確認します。 |
+| 1 | `would_stop` | 専用クライアントは接続前に停止する見込みです。`selector_reason` で Debian 版の変更かファイルの不一致かを確認します。セキュリティ更新は維持してください。 |
+| 2 | `unknown` | パッケージの有無、権限、更新中かどうかを確認し、dpkg の処理後に再確認します。起動方法や権限のエラーでも 2 を返し、標準エラーに理由を表示します。 |
+
+スケジューラーで終了コードが 0 以外なら通知するよう設定してください。この確認は1回で終了します。接続、認証、バックアップ完了の成否はジョブの実行記録と転送先で別途確認します。失敗時に標準クライアントで自動再試行しないでください。[復旧と未実行分の確認](../native/managed-openssh/README-ja.md#次回からの-debian-更新)
+
+## MCP クライアントから使う
 
 MCP クライアントに以下を登録します。**クライアントの実行には一般ユーザーを使ってください。** MCP サーバーは root、set-ID、特権を持つプロセスでの起動を拒否します。パッケージは常駐サービスや sudo ルールを登録せず、SSH の設定も変更しません。
 
@@ -30,10 +47,10 @@ MCP クライアントに以下を登録します。**クライアントの実�
 
 | ツール | 結果の読み方 |
 | --- | --- |
-| `get_service_status` | SSH の `observed_sessions` は直近の実測です。`next_session` は公開版 1.1.0 のセレクターを使う接続先について、次のワーカーを予測します。HTTP・HTTPS・FTP の実機モードは今回の版では `unknown` です。 |
+| `get_service_status` | SSH の `local_client` は上のコマンドと同じ判定です。`observed_sessions` は直近の実測、`next_session` は専用のセレクターを使うサーバーで次の接続時に起動を試みるプログラムの予測です。HTTP・HTTPS・FTP の実機モードは `unknown` です。 |
 | `get_verification_results` | 検証した版・日時・結果・出典を返します。公開試験から30日を超えると `stale` になります。この端末の SSH サーバーファイルが検証版と一致しても、接続元のクライアントや個別の接続保護は確認できないため、`current_host_protections` は `unverified` です。 |
 
-例えば `stock_fallback` と理由 `openssh_version_not_qualified` が返れば、Debian の更新で未検証の版に変わり、標準ワーカーが選ばれる見込みです。`managed_eligible` は専用版とファイルの照合に成功した状態です。dpkg の更新途中、読み取り権限の不足、未知のセレクターでは `unknown` と理由を返します。[OpenSSH の更新時の動作](https://github.com/thinksyncs/nmap/blob/managed-openssh-v1.1.0/camouflage/native/managed-openssh/README-ja.md)
+更新後にサーバーが `stock_fallback`、クライアントが `would_stop` になることがあります。サーバーは Debian 標準のプログラムの起動を試みます。起動の成否は別途確認してください。専用クライアントを入れていないサーバーでは `managed_client_package_absent` と表示されます。SSH の公開試験結果は認識したサーバーの版に合わせて表示し、版が不明な場合は最新の同梱記録を参考として示し、実機との一致は未確認とします。
 
 ## 稼働中の SSH ワーカーを観測する（任意）
 

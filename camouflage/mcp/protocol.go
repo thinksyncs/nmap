@@ -9,7 +9,7 @@ import (
 
 const (
 	latestProtocol = "2025-11-25"
-	serverVersion  = "0.1.0"
+	serverVersion  = "0.2.0"
 )
 
 type rpcObject = map[string]any
@@ -216,7 +216,7 @@ func toolCatalog() []rpcObject {
 	}
 	hints := rpcObject{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
 	return []rpcObject{
-		{"name": "get_service_status", "description": "Read the local service observation and its limits.", "inputSchema": schema, "annotations": hints},
+		{"name": "get_service_status", "description": "Read local service observations. For SSH, distinguish observed workers, server selection and local managed client eligibility. Does not test connectivity.", "inputSchema": schema, "annotations": hints},
 		{"name": "get_verification_results", "description": "Read published verification results and their scope for this service.", "inputSchema": schema, "annotations": hints},
 	}
 }

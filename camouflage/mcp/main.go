@@ -96,10 +96,7 @@ func serve(input io.Reader, output io.Writer) error {
 	}
 }
 
-func run() error {
-	if len(os.Args) != 1 {
-		return errors.New("run service-camouflage-mcp without arguments over stdio")
-	}
+func requireOrdinaryUser() error {
 	if runtime.GOOS != "linux" || os.Getuid() == 0 || os.Geteuid() == 0 {
 		return errors.New("run as an ordinary Linux user")
 	}
@@ -107,15 +104,43 @@ func run() error {
 	if err != nil {
 		return errors.New("cannot read process credentials")
 	}
-	if err := checkCredentials(string(status)); err != nil {
-		return err
+	return checkCredentials(string(status))
+}
+
+func writeClientCheck(output io.Writer, client clientQualification) (int, error) {
+	if err := json.NewEncoder(output).Encode(client); err != nil {
+		return 2, err
 	}
-	return serve(os.Stdin, os.Stdout)
+	switch client.Prediction {
+	case "managed_eligible":
+		return 0, nil
+	case "would_stop":
+		return 1, nil
+	default:
+		return 2, nil
+	}
+}
+
+func run(args []string) (int, error) {
+	if err := requireOrdinaryUser(); err != nil {
+		return 2, err
+	}
+	switch {
+	case len(args) == 0:
+		return 0, serve(os.Stdin, os.Stdout)
+	case len(args) == 1 && args[0] == "--check-ssh-client":
+		client := localEligibility(reviewedClient)["client"]
+		return writeClientCheck(os.Stdout, clientQualification(client))
+	default:
+		return 2, errors.New("usage: service-camouflage-mcp [--check-ssh-client]")
+	}
 }
 
 func main() {
-	if err := run(); err != nil {
+	code, err := run(os.Args[1:])
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "service-camouflage-mcp:", err)
-		os.Exit(1)
+		os.Exit(2)
 	}
+	os.Exit(code)
 }

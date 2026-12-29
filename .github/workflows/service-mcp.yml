@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: ['**']
-    tags: [service-mcp-v0.1.0]
+    tags: [service-mcp-v0.2.0]
     paths:
       - 'camouflage/mcp/**'
       - 'camouflage/LICENSE'
@@ -23,7 +23,7 @@ jobs:
     outputs:
       artifact_id: ${{ steps.upload.outputs.artifact-id }}
     env:
-      DEB: service-camouflage-mcp_0.1.0-1_amd64.deb
+      DEB: service-camouflage-mcp_0.2.0-1_amd64.deb
       GOENV: 'off'
       GOWORK: 'off'
       GOTOOLCHAIN: local
@@ -74,12 +74,24 @@ jobs:
                 echo "MCP unexpectedly accepted a root process" >&2
                 exit 1
               fi
-              exec setpriv --reuid=nobody --regid=nogroup --clear-groups --bounding-set=-all \
+              if /usr/bin/service-camouflage-mcp --check-ssh-client </dev/null > /tmp/client.json; then
+                echo "Client check unexpectedly accepted a root process" >&2
+                exit 1
+              fi
+              test ! -s /tmp/client.json
+              set -- setpriv --reuid=nobody --regid=nogroup --clear-groups --bounding-set=-all \
                 --inh-caps=-all --ambient-caps=-all /usr/bin/service-camouflage-mcp
+              status=0
+              "$@" --check-ssh-client </dev/null || status=$?
+              test "$status" -eq 2
+              exec "$@"
             ' < camouflage/mcp/testdata/readonly.jsonl > "$RUNNER_TEMP/responses.jsonl"
           jq -es '
+            .[0] as $client | .[1:] |
+            $client.selector_prediction == "unknown" and
+            $client.selector_reason == "managed_client_package_absent" and
             length == 7 and map(.id) == [1,2,3,4,5,6,7] and
-            .[0].result.serverInfo.version == "0.1.0" and
+            .[0].result.serverInfo.version == "0.2.0" and
             (.[1].result.tools | (map(.name) | sort) == ["get_service_status","get_verification_results"]
              and all(.annotations.readOnlyHint == true)) and
             (.[2:5] | all(.result.isError != true and (.result.content[0].text | fromjson | type) == "object")) and
@@ -92,36 +104,43 @@ jobs:
           if ! command -v strace > /dev/null; then sudo apt-get install -y --no-install-recommends strace; fi
           dpkg-deb -x "$RUNNER_TEMP/dist/$DEB" "$RUNNER_TEMP/unpacked"
           bash camouflage/mcp/test-trace.sh "$RUNNER_TEMP/unpacked/usr/bin/service-camouflage-mcp"
-          echo 'Verified the two stdio tools as an ordinary user. Root, a mode switch and a caller-supplied path were rejected. The traced requests opened no network socket, ran no external command and made no filesystem changes.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Verified the two stdio tools and the local client check as an ordinary user. Root, a mode switch and a caller-supplied path were rejected. The traced requests opened no network socket, ran no external command and made no filesystem changes.' >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Read an enrolled listener's real worker observation
+      - name: Check both managed releases and an offline Debian upgrade
         run: |
           fixture=$(mktemp -d)
           cp "$RUNNER_TEMP/dist/$DEB" camouflage/mcp/test-observe-ssh.sh "$fixture/"
           cd "$fixture"
-          for role in client server; do
-            deb="service-camouflage-openssh-${role}_1.1.0-1_amd64.deb"
-            curl --fail --silent --show-error --location --retry 3 \
-              "https://github.com/thinksyncs/nmap/releases/download/managed-openssh-v1.1.0/$deb" -o "$deb"
+          for version in 1.1.0 1.1.1; do
+            for role in client server; do
+              deb="service-camouflage-openssh-${role}_${version}-1_amd64.deb"
+              curl --fail --silent --show-error --location --retry 3 \
+                "https://github.com/thinksyncs/nmap/releases/download/managed-openssh-v$version/$deb" -o "$deb"
+            done
           done
           sha256sum -c - <<'DIGESTS'
           b55ec75f7daade2c020a0a274178772f825996d0a2aa25597c81929e88cef911  service-camouflage-openssh-client_1.1.0-1_amd64.deb
           07696e445d20b67ff28a9648ebd346d9be195b55477e322cf7cd0ade3647f212  service-camouflage-openssh-server_1.1.0-1_amd64.deb
+          ba01161ebedd31844004df625cb466647578b2706f1d8843ed911dcb5dceb150  service-camouflage-openssh-client_1.1.1-1_amd64.deb
+          aab5e0c4387896dfabfc1f23a047dab9a737c6652131b449074bb6c43f25a1e9  service-camouflage-openssh-server_1.1.1-1_amd64.deb
           DIGESTS
           docker build --tag service-mcp-session-test --file - . <<'DOCKERFILE'
           FROM debian:trixie-slim
           COPY *.deb /tmp/packages/
           RUN printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d && chmod 755 /usr/sbin/policy-rc.d && \
               apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=3 update && \
-              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove --no-install-recommends perl /tmp/packages/*.deb
+              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove --no-install-recommends ca-certificates perl /tmp/packages/*_1.1.0-1_*.deb /tmp/packages/service-camouflage-mcp*.deb && \
+              echo 'deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://deb.debian.org/debian trixie-backports main' > /etc/apt/sources.list.d/backports.list && \
+              apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=3 update && \
+              apt-get --download-only -t trixie-backports -y --no-remove --no-install-recommends install openssh-server openssh-client openssh-sftp-server
           COPY test-observe-ssh.sh /opt/session-test/test-observe-ssh.sh
           DOCKERFILE
           # The fixture's separate administrator sampler needs to identify non-dumpable
           # sshd workers in this private PID namespace. The MCP stays unprivileged.
-          docker run --rm --network none --security-opt no-new-privileges --cap-add SYS_PTRACE service-mcp-session-test \
-            bash /opt/session-test/test-observe-ssh.sh
           docker run --rm --network none --security-opt no-new-privileges --cap-drop SYS_PTRACE service-mcp-session-test \
             bash /opt/session-test/test-observe-ssh.sh --restricted
+          docker run --rm --network none --security-opt no-new-privileges --cap-add SYS_PTRACE service-mcp-session-test \
+            bash -ec 'dpkg -i /tmp/packages/*_1.1.1-1_*.deb && bash /opt/session-test/test-observe-ssh.sh --backports'
 
       - name: Save tested package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -132,7 +151,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/tags/service-mcp-v0.1.0'
+    if: github.event_name == 'push' && github.ref == 'refs/tags/service-mcp-v0.2.0'
     needs: package
     runs-on: ubuntu-24.04
     permissions:
@@ -151,6 +170,6 @@ jobs:
         run: |
           sha256sum -c SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --repo "$GH_REPO" --verify-tag --latest=false \
-            --title 'Read-only Service Camouflage MCP 0.1.0 for Debian 13 amd64' \
-            --notes 'A local stdio MCP server for inspecting service status and published verification evidence. Install the .deb and run /usr/bin/service-camouflage-mcp as an ordinary user. [Setup and tool reference](https://github.com/thinksyncs/nmap/blob/service-mcp-v0.1.0/camouflage/mcp/README.md).' \
-            service-camouflage-mcp_0.1.0-1_amd64.deb SHA256SUMS
+            --title 'Read-only Service Camouflage MCP 0.2.0 for Debian 13 amd64' \
+            --notes 'Inspect Managed OpenSSH 1.1.0 and 1.1.1 with the local stdio MCP server. Run `service-camouflage-mcp --check-ssh-client` as an ordinary user on the job host to check the installed client without connecting. [Setup and tool reference](https://github.com/thinksyncs/nmap/blob/service-mcp-v0.2.0/camouflage/mcp/README.md).' \
+            service-camouflage-mcp_0.2.0-1_amd64.deb SHA256SUMS

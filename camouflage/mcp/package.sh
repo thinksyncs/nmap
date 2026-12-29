@@ -11,7 +11,7 @@ module=$(cd -- "$(dirname -- "$0")" && pwd -P)
 mkdir -p -- "$1"
 out=$(cd -- "$1" && pwd -P)
 name=service-camouflage-mcp
-version=0.1.0-1
+version=0.2.0-1
 deb=${name}_${version}_amd64.deb
 work=$(mktemp -d -- "$out/.build-XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
@@ -21,7 +21,7 @@ mkdir -p "$stage/DEBIAN" "$stage/usr/bin" "$stage/usr/share/doc/$name"
 cd "$module"
 export GOENV=off GOTOOLCHAIN=local GOWORK=off GOPROXY=off GOSUMDB=off
 export GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0
-export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-1796947200}
+export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-1798502400}
 go build -buildvcs=false -mod=readonly -trimpath -ldflags='-s -w -buildid=' -o "$stage/usr/bin/$name" .
 chmod 0755 "$stage/usr/bin/$name"
 cat > "$stage/DEBIAN/control" <<EOF
@@ -34,7 +34,8 @@ Maintainer: Service Camouflage contributors <maintainers@localhost>
 Homepage: https://github.com/thinksyncs/nmap
 Description: Read-only Service Camouflage MCP tools over standard input and output
  Query service status and inspect published verification evidence as an
- ordinary user. Launch this binary directly from a local MCP client.
+ ordinary user. Launch from a local MCP client or check the installed
+ managed SSH client with --check-ssh-client before scheduled jobs.
 EOF
 doc=$stage/usr/share/doc/$name/copyright
 cat ../LICENSE > "$doc"

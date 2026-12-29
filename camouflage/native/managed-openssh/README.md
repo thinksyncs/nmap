@@ -2,11 +2,17 @@
 
 [日本語](README-ja.md)
 
-With these packages, users can run commands and transfer files over SFTP while Nmap identifies the OpenSSH server as `SSHTroll ssh honeypot`. **Enroll every client before enabling camouflage on the dedicated listener.** A stock client can log in but omit OpenSSH’s request to block additional sessions on that connection.
+In the 1.1.1 tests, SSH commands and SFTP worked while Nmap identified the server as `SSHTroll ssh honeypot`. The tests did not measure attack deterrence.
+
+## Before you start
+
+- **Keep a way back in.** Open a fresh login to your usual administrative endpoint and leave it unchanged. Use a separate address or port for the managed listener. If you have only one way in and cannot keep it available, defer installation.
+- **List every workstation and automated job** that will use the dedicated listener, including SFTP and forwarding jobs. Save their existing settings. Enroll them all first. A stock client can log in but omit the request to block additional sessions.
+- **Plan for missed runs.** A Debian client update can stop new `ssh-managed` jobs until a compatible release is available. If a backup cannot wait, keep it on a separate verified route. Keep applying Debian security updates.
 
 ## Check the version and download
 
-Run `dpkg --print-architecture` on both machines, `dpkg-query -W openssh-client` on clients and `dpkg-query -W openssh-server` on the server. This release supports Debian 13 on `amd64`. Its managed programs are qualified for Debian OpenSSH `1:10.0p1-7+deb13u4` (OpenSSH reports `10.0p2`). You can keep applying Debian security updates when that version changes.
+On Debian 13, check `dpkg --print-architecture` on both ends, `dpkg-query -W openssh-client` on clients and `dpkg-query -W openssh-server` on the server. Enable this profile only on `amd64` with package version `1:10.0p1-7+deb13u4` (OpenSSH reports `10.0p2`). For a different revision, see [Debian updates](#apply-future-debian-updates).
 
 Download all five files from [Managed OpenSSH 1.1.1](https://github.com/thinksyncs/nmap/releases/tag/managed-openssh-v1.1.1) into one directory. Run `sha256sum -c SHA256SUMS` there and check that all entries report `OK`.
 
@@ -16,11 +22,13 @@ Download all five files from [Managed OpenSSH 1.1.1](https://github.com/thinksyn
 - [Installed upgrade test log](https://github.com/thinksyncs/nmap/releases/download/managed-openssh-v1.1.1/installed-upgrade.log)
 - [Checksums (SHA256SUMS)](https://github.com/thinksyncs/nmap/releases/download/managed-openssh-v1.1.1/SHA256SUMS)
 
+For a new installation, start with [client enrollment](#1-enroll-each-client).
+
 ## Upgrade an existing installation
 
 You can upgrade directly from 1.1.0 or 1.0.0. Version 1.1.1 rechecks the Debian package version after verifying the files. It also rejects a package query if a read fails, even after all expected bytes arrive.
 
-[Service Camouflage MCP 0.1.0](../../mcp/README.md) recognizes only the 1.1.0 package hashes, so it reports `unknown` for the `next_session` prediction on 1.1.1.
+MCP 0.1.0 reports `unknown` for `next_session` on 1.1.1. The [MCP 0.2.0 source build](../../mcp/README.md#check-the-job-runner-after-a-debian-update) recognizes both releases and adds `service-camouflage-mcp --check-ssh-client` for job runners.
 
 Confirm that you can open a fresh connection to your usual administrative endpoint. Upgrade the enrolled clients first, then the dedicated server. If both packages are installed on one machine, upgrade them in the same APT transaction.
 
@@ -47,7 +55,7 @@ Keep your existing `ssh-managed` command, `SshdSessionPath` and host-key pins. I
 
 ## 1. Enroll each client
 
-Start with a working stock OpenSSH listener on a dedicated address or port. Keep the usual administrative endpoint available. Install the client on every workstation and runner that will use the dedicated listener, including SFTP and forwarding jobs.
+Start with a working stock OpenSSH listener on the dedicated address or port. Check its [config and PID file requirements](#register-the-dedicated-listener-for-updates) before switching. Install the client on each workstation and runner.
 
 ```sh
 sudo apt install --no-remove ./service-camouflage-openssh-client_1.1.1-1_amd64.deb
@@ -132,18 +140,31 @@ During an OpenSSH package update, the Debian trigger reloads each registered, ru
 
 ## Apply future Debian updates
 
-After migrating to 1.1.1, leave both managed packages installed and apply OpenSSH updates through your usual Debian update process. Each new connection uses the dedicated listener’s existing address, port, keys and authentication settings. When the server detects an unqualified Debian build, it starts Debian’s stock session program. The old managed binary stays unused.
+Leave the managed packages installed and apply Debian updates as usual. Check both ends independently.
 
-When the client’s own Debian build changes, `ssh-managed` exits before connecting. This protects against connecting to a still-camouflaged server with a client that omits the additional-session safeguard. Use stock SSH or SFTP with your regular, host-key-verified administrative endpoint and its usual client configuration. Jobs using `ssh-managed` need the newly qualified client package to resume. When a managed release covers the updated Debian version, install it on enrolled clients first, then on the server. Verify a fresh login and SFTP transfer.
+For a scheduled job, run [the local client check](../../mcp/README.md#check-the-job-runner-after-a-debian-update) as the job user. To block a run when the client is unverified, a systemd service running as an ordinary user can use `ExecStartPre=/usr/bin/service-camouflage-mcp --check-ssh-client` in its `[Service]` section. Test on a noncritical job first. Monitor service failures and the last successful transfer separately.
+
+| What changed? | What to check |
+| --- | --- |
+| Server OpenSSH version | The selector tries Debian’s stock session program. Check the [registered listener](#register-the-dedicated-listener-for-updates) and open a new connection. An existing session can stay connected even when a new login fails. |
+| Client OpenSSH version | `ssh-managed` stops before connecting if it cannot verify the installation. Alert on failed or overdue jobs. Look for `no qualified managed client` in stderr. Other errors can also return exit code 255. |
+
+**Do not automatically retry with stock SSH on the dedicated endpoint.** The server may still require the managed client. For administration, use your usual endpoint with its verified host key and normal client configuration.
+
+1. Record the last successful run and any missed backups. Check both Debian package versions. If a version changed, install a release qualified for that version when available, clients first.
+2. Verify a fresh login and SFTP transfer. Run a test job under the scheduled account and check the resulting file at the destination.
+3. Reconcile missed runs before retrying to avoid duplicates. Confirm the next scheduled run finishes and produces the expected output.
 
 ## Remove the managed profile
 
-Remove this listener’s config path from `/etc/service-camouflage/managed-sshd-listeners` when retiring the profile. Debian will then skip this listener on future updates. Restore the saved server config, including its MOTD policy and stock session program `/usr/lib/openssh/sshd-session`. Repeat the config checks, reload the dedicated listener and verify a **fresh** pinned SSH login and SFTP transfer. Existing connections retain the behavior negotiated when they opened. Drain them before removing the managed packages or retiring the client settings.
+1. Confirm administrative access. Remove only this listener’s path from `/etc/service-camouflage/managed-sshd-listeners`. Restore its saved config, including MOTD policy and `/usr/lib/openssh/sshd-session`. Validate the config and reload the dedicated listener.
+2. Restore the original client and job settings. Open a **new** connection with host key verification enabled. Check SFTP and the scheduled job. Let existing managed sessions finish.
+3. Once no listener or job on the machine needs a managed package, preview its removal with `apt-get -s remove service-camouflage-openssh-client` or `apt-get -s remove service-camouflage-openssh-server`. If only the intended package would be removed, repeat with `sudo` and without `-s`. Recheck the administrative login and the next job’s output.
 
 ## What the tests showed
 
-The installed-upgrade test uses Debian’s signed packages to move from stable OpenSSH `1:10.0p1-7+deb13u4` to the newer `trixie-backports` build on the same endpoint. This tests a real change of OpenSSH version. Future stable security revisions still need individual qualification before camouflage can resume. [Installed upgrade log](https://github.com/thinksyncs/nmap/releases/download/managed-openssh-v1.1.1/installed-upgrade.log)
+In the [installed upgrade test](https://github.com/thinksyncs/nmap/releases/download/managed-openssh-v1.1.1/installed-upgrade.log), an existing session survived the move from Debian stable to `trixie-backports`. The managed client stopped as expected. New SSH and SFTP tests used Debian’s stock client. Each new Debian revision needs separate qualification.
 
 On one loopback port, Nmap reported `SSHTroll ssh honeypot` with the managed session program. In the same condition with `PrintMotd yes`, SSHamble 0.5.1 `analyze` classified a recorded, **authenticated interactive login** as `session_known_honeypots` offline. Stock OpenSSH displaying the same unmodified Debian `/etc/motd` received the same SSHamble label. The test used PAM disabled. Sites using PAM may already display that notice.
 
-The enrolled client sent `no-more-sessions@openssh.com` for a single command and for `-N` with zero sessions open. A deliberately shared multiplexing connection permits additional sessions. The separate `eow@openssh.com` output-close extension still depends on the peer’s software name. The evidence ZIP includes all five conditions, SSH and SFTP results, and wrong-key and wrong-pin rejection. [Debian build and test runs](https://github.com/thinksyncs/nmap/actions/workflows/managed-openssh.yml)
+Logs confirmed that the enrolled client sent `no-more-sessions@openssh.com` and the server received it for a single command and for `-N` with zero sessions open. The test did not attempt a second session after that request. Explicit multiplexing permits additional sessions. The separate `eow@openssh.com` output-close extension still depends on the peer’s software name. The ZIP covers all five conditions, SSH, SFTP and rejection of incorrect keys and host-key pins. [Debian build and test runs](https://github.com/thinksyncs/nmap/actions/workflows/managed-openssh.yml)

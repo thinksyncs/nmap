@@ -28,17 +28,21 @@ type workerObservation struct {
 }
 
 type serviceReport struct {
-	Service     string            `json:"service"`
-	Observation workerObservation `json:"observed_sessions"`
-	Next        *sshQualification `json:"next_session,omitempty"`
-	Protections string            `json:"current_host_protections"`
+	Service     string               `json:"service"`
+	Observation workerObservation    `json:"observed_sessions"`
+	Next        *sshQualification    `json:"next_session,omitempty"`
+	LocalClient *clientQualification `json:"local_client,omitempty"`
+	Protections string               `json:"current_host_protections"`
 }
 
 func serviceStatus(service string) any {
 	result := serviceReport{Service: service, Protections: "unverified", Observation: unknownObservation("no_local_observer")}
 	if service == "ssh" {
-		next := sshFileEligibility()
+		eligibility := localEligibility(reviewedServer, reviewedClient)
+		next := eligibility["server"]
+		client := clientQualification(eligibility["client"])
 		result.Next = &next
+		result.LocalClient = &client
 		result.Observation = readWorkerObservation(systemFiles{root: "/", owner: 0}, systemFiles{root: "/proc", kernelProc: true}, time.Now())
 	}
 	return result

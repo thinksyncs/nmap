@@ -2,11 +2,17 @@
 
 [English](README.md)
 
-OpenSSH でコマンド実行と SFTP を使いながら、Nmap には `SSHTroll ssh honeypot` と判定させるためのパッケージです。**偽装を有効にする前に、その接続先を使うすべての端末とジョブに専用クライアントを導入してください。** 標準の SSH クライアントはログインできても、同じ接続で追加セッションを禁止する要求を送りません。
+1.1.1 の試験では、SSH のコマンド実行と SFTP が成功し、Nmap はサーバーを `SSHTroll ssh honeypot` と判定しました。実際の攻撃が減るかは未検証です。
+
+## 導入前の確認
+
+- **管理用の接続先を残せますか？** 普段の接続先に新規ログインできることを確認し、その設定は維持します。専用の接続先には別のアドレスかポートを使います。唯一の管理経路を残せない場合は、導入を見送ってください。
+- **すべての端末と自動ジョブを管理できますか？** 専用の接続先を使う端末とジョブを一覧にし、設定を保存します。SFTP やポート転送のジョブも含め、先に専用クライアントに切り替えます。標準クライアントはログインできても、追加セッションを禁止する要求を送らない場合があります。
+- **ジョブが停止しても復旧を待てますか？** Debian の更新でクライアントの版が変わると、対応版が出るまで `ssh-managed` を使うジョブが止まります。中断できないバックアップには、検証済みの別経路を確保してください。Debian のセキュリティ更新は継続します。
 
 ## 対応版を確認してダウンロードする
 
-両端で `dpkg --print-architecture`、クライアントで `dpkg-query -W openssh-client`、サーバーで `dpkg-query -W openssh-server` を実行します。対象は Debian 13 の `amd64` です。このリリースで専用プログラムを検証した Debian 版は `1:10.0p1-7+deb13u4`（OpenSSH の表示は `10.0p2`）です。版が変わっても Debian のセキュリティ更新を適用できます。
+Debian 13 の両端で `dpkg --print-architecture`、クライアントで `dpkg-query -W openssh-client`、サーバーで `dpkg-query -W openssh-server` を実行します。偽装を有効にできるのは `amd64` の `1:10.0p1-7+deb13u4`（OpenSSH の表示は `10.0p2`）です。版が異なる場合は[次回からの Debian 更新](#次回からの-debian-更新)を確認してください。
 
 [Managed OpenSSH 1.1.1](https://github.com/thinksyncs/nmap/releases/tag/managed-openssh-v1.1.1) の次の 5 ファイルを同じディレクトリに保存します。そこで `sha256sum -c SHA256SUMS` を実行し、すべて `OK` になることを確認してください。
 
@@ -16,11 +22,13 @@ OpenSSH でコマンド実行と SFTP を使いながら、Nmap には `SSHTroll
 - [導入済みサーバーの更新テスト記録](https://github.com/thinksyncs/nmap/releases/download/managed-openssh-v1.1.1/installed-upgrade.log)
 - [チェックサム（SHA256SUMS）](https://github.com/thinksyncs/nmap/releases/download/managed-openssh-v1.1.1/SHA256SUMS)
 
+初めて導入する場合は[クライアントの登録](#1-クライアントを登録する)から始めます。
+
 ## 導入済みのパッケージを更新する
 
 1.1.0 と 1.0.0 のどちらからでも直接更新できます。1.1.1 では、ファイルの検証後に Debian パッケージの版を再確認します。また、照会結果を予定の長さまで受け取っても、末尾で読み取りエラーが起きた場合は検証失敗として扱います。
 
-[Service Camouflage MCP 0.1.0](../../mcp/README-ja.md) は 1.1.0 のハッシュ値だけを登録しているため、1.1.1 では `next_session` の予測が `unknown` になります。
+MCP 0.1.0 は 1.1.1 で `next_session` が `unknown` になります。[MCP 0.2.0 のソース版](../../mcp/README-ja.md#debian-更新後にジョブの実行端末を確認する)は 1.1.0 と 1.1.1 の両方に対応し、ジョブの実行端末で `service-camouflage-mcp --check-ssh-client` を使えます。
 
 まず、普段の管理用接続先に新規ログインできることを確認してください。登録済みの各クライアントを先に、次に専用サーバーを更新します。両方のパッケージを入れているマシンでは、2 ファイルを同じ APT コマンドに指定してください。
 
@@ -47,7 +55,7 @@ sudo apt install --no-remove ./service-camouflage-openssh-client_1.1.1-1_amd64.d
 
 ## 1. クライアントを登録する
 
-まず専用のアドレスまたはポートで、標準の OpenSSH に接続できる状態を用意します。普段の管理用接続先は確保してください。専用の接続先を使うすべての端末にクライアントを追加します。SFTP やポート転送の自動ジョブも対象です。
+専用のアドレスまたはポートで標準の OpenSSH に接続できる状態を用意し、[設定と PID ファイルの要件](#専用リスナーを更新対象に登録する)を確認します。専用の接続先を使う各端末で次を実行します。
 
 ```sh
 sudo apt install --no-remove ./service-camouflage-openssh-client_1.1.1-1_amd64.deb
@@ -132,18 +140,31 @@ OpenSSH の更新時に Debian のトリガーが登録済みの稼働中のリ�
 
 ## 次回からの Debian 更新
 
-1.1.1 への移行後は、専用パッケージをインストールしたまま、普段の方法で Debian の OpenSSH を更新できます。新しい接続には専用の接続先のアドレス、ポート、鍵、認証設定が使われます。サーバー側の Debian 版が検証済みのものと異なると、標準のセッションプログラムが起動し、古い専用プログラムの使用が止まります。
+専用パッケージは残したまま、普段の方法で Debian を更新します。更新後は両端を個別に確認してください。
 
-クライアント側の Debian 版が変わると、`ssh-managed` は接続前に終了します。相手がまだ偽装中の場合に、追加セッションを禁止する保護を維持するためです。管理作業には、普段の管理用接続先とそのホスト鍵を検証する設定で、標準の SSH・SFTP を使えます。`ssh-managed` を使うジョブの再開には、新しい Debian 版に対応したクライアントが必要です。対応版が公開されたら各クライアントを先に、次にサーバーを更新し、新規ログインと SFTP 転送を確認します。
+定期ジョブには、実行ユーザーで[クライアントの事前確認](../../mcp/README-ja.md#debian-更新後にジョブの実行端末を確認する)を行えます。確認できないときにジョブを止める場合は、一般ユーザーで動く systemd サービスの `[Service]` に `ExecStartPre=/usr/bin/service-camouflage-mcp --check-ssh-client` を指定します。まず業務に影響しないジョブで試し、サービスの失敗と最後に転送が成功した時刻を別々に監視してください。
+
+| OpenSSH の版が変わった場所 | 挙動と確認方法 |
+| --- | --- |
+| サーバー | Debian 標準のセッションプログラムの起動を試みます。[登録したリスナー](#専用リスナーを更新対象に登録する)を確認し、新規ログインを試してください。既存の接続が続いていても、新しい接続に失敗することがあります。 |
+| クライアント | インストール内容を検証できないと `ssh-managed` は接続前に終了します。失敗と実行遅延の両方を監視し、標準エラーに `no qualified managed client` が出ているか確認します。終了コード 255 は他の原因でも返ります。 |
+
+**専用の接続先に標準 SSH で自動再試行しないでください。** サーバー側が引き続き専用クライアントを必要とする場合があります。管理作業には普段の接続先と、ホスト鍵を検証する従来の設定を使います。
+
+1. 最後に成功した日時と、作成できなかったバックアップを記録します。両端の Debian パッケージの版を確認します。版が変わった場合は、対応版の公開後にクライアントから順に更新します。
+2. 新規ログインと SFTP 転送を確認します。定期実行と同じアカウントでテスト用のジョブを実行し、転送先のファイルを確認します。
+3. 二重実行を避けるため、再実行前に不足分を照合します。次の定期実行が完了し、想定どおりの出力が得られることを確認します。
 
 ## 専用設定を解除する
 
-専用設定を解除するときは、`/etc/service-camouflage/managed-sshd-listeners` から対象の設定パスの行を削除します。以降の Debian 更新で、このリスナーが自動再読み込みの対象から外れます。退避したサーバー設定を戻し、MOTD と標準のセッションプログラム `/usr/lib/openssh/sshd-session` を復元します。設定を検証し、専用リスナーを再読み込みします。ホスト鍵を照合して**新規に**ログインし、SFTP 転送を確認してください。接続中のセッションには開始時の設定が適用されるため、それらを終了してから専用パッケージとクライアント設定を外します。
+1. 管理用の接続を確認し、`/etc/service-camouflage/managed-sshd-listeners` から対象の設定パスだけを削除します。退避したサーバー設定を戻し、MOTD と標準のセッションプログラム `/usr/lib/openssh/sshd-session` を復元します。設定を検証し、専用リスナーを再読み込みします。
+2. クライアントとジョブの設定を元に戻します。ホスト鍵を照合して**新規に**ログインし、SFTP 転送と定期ジョブを確認します。既存の専用セッションが終了するのを待ちます。
+3. そのマシンで他のリスナーやジョブが使っていないことを確認し、`apt-get -s remove service-camouflage-openssh-client` または `apt-get -s remove service-camouflage-openssh-server` で削除対象を確認します。意図したパッケージだけが対象なら、先頭に `sudo` を付けて `-s` を外し、実行します。管理用のログインと次のジョブの出力を再確認します。
 
 ## 検証で確認したこと
 
-導入済みサーバーの更新テストには、Debian が署名して配布するパッケージを使用します。同じ接続先で安定版の OpenSSH `1:10.0p1-7+deb13u4` から、より新しい `trixie-backports` 版に更新します。これで実際の版変更を検証できます。今後提供される安定版のセキュリティ更新では、版ごとに専用プログラムを検証してから偽装を再開します。[更新テスト記録](https://github.com/thinksyncs/nmap/releases/download/managed-openssh-v1.1.1/installed-upgrade.log)
+[更新テスト](https://github.com/thinksyncs/nmap/releases/download/managed-openssh-v1.1.1/installed-upgrade.log)では Debian 安定版から `trixie-backports` 版へ更新しても、既存の接続は維持されました。専用クライアントは設計どおり停止し、更新後の新規接続と SFTP は Debian 標準クライアントで確認しました。新しい Debian 版には個別の検証が必要です。
 
 同じループバック接続先で、Nmap は専用セッションプログラムを `SSHTroll ssh honeypot` と判定しました。さらに `PrintMotd yes` を設定し、**認証済みの対話ログイン**の記録を SSHamble 0.5.1 の `analyze` に渡すと、オフラインで `session_known_honeypots` に分類されました。同じ Debian 標準の `/etc/motd` を表示した標準の OpenSSH でも、SSHamble の分類は同じでした。検証時は PAM を無効にしています。PAM を使う環境では既にこのメッセージが表示される場合があります。
 
-登録済みクライアントは、通常のコマンド実行時とセッションを開かない `-N` 接続時に `no-more-sessions@openssh.com` を送信しました。明示的に多重化した接続は追加セッションを許可します。出力終了を通知する別の拡張 `eow@openssh.com` は従来どおり相手の識別名に依存します。検証 ZIP には 5 条件の結果、SSH・SFTP の記録、不正なクライアント鍵と不一致のホスト鍵の拒否結果があります。 [Debian 版のビルド・検証履歴](https://github.com/thinksyncs/nmap/actions/workflows/managed-openssh.yml)
+通常のコマンド実行時とセッションを開かない `-N` 接続時に、登録済みクライアントが `no-more-sessions@openssh.com` を送り、サーバーが受け取ったことをログで確認しました。要求後に追加セッションを開く試験はしていません。明示的に多重化した接続は追加セッションを許可します。出力終了を通知する別の拡張 `eow@openssh.com` は従来どおり相手の識別名に依存します。検証 ZIP には 5 条件の結果、SSH・SFTP の記録、不正なクライアント鍵と不一致のホスト鍵の拒否結果があります。[Debian 版のビルド・検証履歴](https://github.com/thinksyncs/nmap/actions/workflows/managed-openssh.yml)
